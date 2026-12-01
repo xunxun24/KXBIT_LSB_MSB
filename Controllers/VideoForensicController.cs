@@ -1710,12 +1710,17 @@ namespace FypKarls.Controllers
                 CustomLsbConfig? customConfig = autoDetectMatrix ? null : ParseKarlsConfig(configJson);
                 if (customConfig == null) autoDetectMatrix = true;
 
+                byte[] preEmbeddingKey = KeyDerivation.DeriveKey(password, Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+                byte[] preBeaconMask = RoiBorderMarker.DeriveBeaconMask(password);
+
                 using var frame = new Mat();
                 int frameIdx = 0;
                 ExtractWorkflow.ExtractResult? extractResult = null;
                 int foundFrame = -1;
+                var aiProbeFrames = new HashSet<int> { 0, 1, 30, 60 };
+                var scanSw = System.Diagnostics.Stopwatch.StartNew();
 
-                ExtractWorkflow.ExtractResult TryExtractFrame(PixelEngine pe)
+                ExtractWorkflow.ExtractResult TryExtractFrame(PixelEngine pe, bool allowAi)
                 {
                     RoiMask? explicitRoi = null;
                     if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase) && roiWidth > 0 && roiHeight > 0)
@@ -1727,24 +1732,27 @@ namespace FypKarls.Controllers
                     else if (string.Equals(roiMode, "full", StringComparison.OrdinalIgnoreCase))
                         explicitRoi = CreateRoiMask(pe, "full", 0, 0, 0, 0);
 
-                    return ExtractWorkflow.Execute(pe, explicitRoi, password, 0, customConfig, autoDetectMatrix);
+                    return ExtractWorkflow.Execute(pe, explicitRoi, password, 0, customConfig, autoDetectMatrix, preEmbeddingKey, preBeaconMask, allowAi);
                 }
 
-                // Candidate embedded frames:
-                // Since every frame (including Frame 0) is encrypted, test Frame 0 first!
-                // If Frame 0 was blank or failed, scan subsequent frames.
-                var candidateFrames = new HashSet<int> { 0, 1, 2, 3, 5, 10, 15, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300 };
+                // Candidate embedded frames: test Frame 0 first, then sparse keyframes (capping expensive YOLO passes and total elapsed time)
+                var candidateFrames = new HashSet<int> { 0, 1, 2, 5, 10, 15, 30, 60, 90, 120 };
 
-                while (cap.Read(frame) && !frame.Empty() && frameIdx <= 300)
+                while (cap.Read(frame) && !frame.Empty() && frameIdx <= 120)
                 {
                     if (candidateFrames.Contains(frameIdx))
                     {
                         PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
-                        var cand = TryExtractFrame(pe);
+                        var cand = TryExtractFrame(pe, aiProbeFrames.Contains(frameIdx));
                         if (cand.Success)
                         {
                             extractResult = cand;
                             foundFrame = frameIdx;
+                            break;
+                        }
+                        if (scanSw.Elapsed.TotalSeconds > 35)
+                        {
+                            extractResult = cand;
                             break;
                         }
                     }
@@ -1753,7 +1761,7 @@ namespace FypKarls.Controllers
                 }
 
                 // Fallback: If interval candidate frames did not locate payload, test Frame 0 (for legacy single-frame/frame-0 stego videos)
-                if (extractResult == null || !extractResult.Success)
+                if ((extractResult == null || !extractResult.Success) && scanSw.Elapsed.TotalSeconds <= 35 && frameIdx > 0)
                 {
                     try
                     {
@@ -1761,7 +1769,7 @@ namespace FypKarls.Controllers
                         using var frame0 = new Mat();
                         if (cap.Read(frame0) && !frame0.Empty())
                         {
-                            var cand0 = TryExtractFrame(BmpHandler.MatToPixelEngine(frame0));
+                            var cand0 = TryExtractFrame(BmpHandler.MatToPixelEngine(frame0), false);
                             if (cand0.Success)
                             {
                                 extractResult = cand0;

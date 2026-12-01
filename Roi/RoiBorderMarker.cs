@@ -519,13 +519,14 @@ namespace FypKarls.Roi
             PixelEngine image,
             List<(int x, int y)> sortedBorderPixels,
             string password,
-            out RoiBorderInfo? info)
+            out RoiBorderInfo? info,
+            byte[]? prederivedMask = null)
         {
             info = null;
             if (image == null || sortedBorderPixels == null || sortedBorderPixels.Count < BeaconBits || string.IsNullOrEmpty(password))
                 return false;
 
-            byte[] mask = DeriveBeaconMask(password);
+            byte[] mask = prederivedMask ?? DeriveBeaconMask(password);
             int[] readBits = new int[BeaconBits];
             for (int i = 0; i < BeaconBits; i++)
             {
@@ -581,7 +582,8 @@ namespace FypKarls.Roi
             string password,
             out RoiBorderInfo? info,
             out RoiMask? detectedRoi,
-            out RoiMask? coreRoi)
+            out RoiMask? coreRoi,
+            byte[]? prederivedMask = null)
         {
             info = null;
             detectedRoi = null;
@@ -590,51 +592,41 @@ namespace FypKarls.Roi
             if (image == null || string.IsNullOrEmpty(password))
                 return false;
 
-            byte[] mask = DeriveBeaconMask(password);
+            int width = image.Width;
+            int height = image.Height;
+            if (width < 48 || height < 2)
+                return false;
+
+            byte[] mask = prederivedMask ?? DeriveBeaconMask(password);
             byte expected0 = (byte)(Magic[0] ^ mask[0]);
             byte expected1 = (byte)(Magic[1] ^ mask[1]);
             byte expected2 = (byte)(Magic[2] ^ mask[2]);
+            uint expected24 = (uint)(expected0 | (expected1 << 8) | (expected2 << 16));
 
-            int width = image.Width;
-            int height = image.Height;
+            byte[] raw = image.GetRawBufferDirect();
+            int rowStride = width * 4;
 
-            // Fast scan for the 3-byte encrypted magic along rows
+            // O(W*H) sliding 24-bit register scan over Blue LSB along rows
             for (int y = 0; y < height; y++)
             {
-                for (int x = 0; x < width - 24; x++)
+                int rowBase = y * rowStride;
+                uint reg = 0;
+
+                for (int c = 0; c < width; c++)
                 {
-                    // Check byte 0 (8 bits of Blue LSB)
-                    byte b0 = 0;
-                    for (int b = 0; b < 8; b++)
-                    {
-                        b0 |= (byte)(image.GetBit(x + b, y, ChannelId.B, 0) << b);
-                    }
-                    if (b0 != expected0) continue;
+                    reg = (reg >> 1) | ((uint)(raw[rowBase + c * 4 + 2] & 1) << 23);
+                    if (c < 23) continue;
 
-                    // Check byte 1
-                    byte b1 = 0;
-                    for (int b = 0; b < 8; b++)
-                    {
-                        b1 |= (byte)(image.GetBit(x + 8 + b, y, ChannelId.B, 0) << b);
-                    }
-                    if (b1 != expected1) continue;
-
-                    // Check byte 2
-                    byte b2 = 0;
-                    for (int b = 0; b < 8; b++)
-                    {
-                        b2 |= (byte)(image.GetBit(x + 16 + b, y, ChannelId.B, 0) << b);
-                    }
-                    if (b2 != expected2) continue;
+                    int x = c - 23;
+                    if (x + 48 > width) break;
+                    if (reg != expected24) continue;
 
                     // Magic matches! Now probe Width candidate
                     // If candidate width >= 48, bytes 3, 4, 5 are horizontally adjacent
-                    if (x + 48 > width) continue;
-
                     byte b3 = 0, b4 = 0, b5 = 0;
-                    for (int b = 0; b < 8; b++) b3 |= (byte)(image.GetBit(x + 24 + b, y, ChannelId.B, 0) << b);
-                    for (int b = 0; b < 8; b++) b4 |= (byte)(image.GetBit(x + 32 + b, y, ChannelId.B, 0) << b);
-                    for (int b = 0; b < 8; b++) b5 |= (byte)(image.GetBit(x + 40 + b, y, ChannelId.B, 0) << b);
+                    for (int b = 0; b < 8; b++) b3 |= (byte)((raw[rowBase + (x + 24 + b) * 4 + 2] & 1) << b);
+                    for (int b = 0; b < 8; b++) b4 |= (byte)((raw[rowBase + (x + 32 + b) * 4 + 2] & 1) << b);
+                    for (int b = 0; b < 8; b++) b5 |= (byte)((raw[rowBase + (x + 40 + b) * 4 + 2] & 1) << b);
 
                     byte rawType = (byte)(b3 ^ mask[3]);
                     ushort candidateW = (ushort)((b4 ^ mask[4]) | ((b5 ^ mask[5]) << 8));

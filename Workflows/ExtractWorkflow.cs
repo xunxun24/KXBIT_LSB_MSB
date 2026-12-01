@@ -99,7 +99,8 @@ namespace FypKarls.Workflows
         /// <param name="autoDetectMatrix">When customConfig is null, automatically probes legacy RGB presets if no v2 matrix beacon is present.</param>
         /// <returns>ExtractResult instance.</returns>
         public static ExtractResult Execute(PixelEngine stegoImage, RoiMask? roi,
-            string password, int totalPayloadBytes = 0, CustomLsbConfig? customConfig = null, bool autoDetectMatrix = false)
+            string password, int totalPayloadBytes = 0, CustomLsbConfig? customConfig = null, bool autoDetectMatrix = false,
+            byte[]? prederivedEmbeddingKey = null, byte[]? prederivedBeaconMask = null, bool allowAiStage = true)
         {
             try
             {
@@ -107,10 +108,11 @@ namespace FypKarls.Workflows
                 if (stegoImage == null) return Fail("Stego image cannot be null");
                 if (string.IsNullOrEmpty(password)) return Fail("Password cannot be null or empty");
 
-                // Step 1: Derive dedicated selection key for KARLS spatial allocation
-                byte[] embeddingKey = Cryptography.KeyDerivation.DeriveKey(
+                // Step 1: Derive dedicated selection key for KARLS spatial allocation (reuse across video frames when supplied)
+                byte[] embeddingKey = prederivedEmbeddingKey ?? Cryptography.KeyDerivation.DeriveKey(
                     password,
                     Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+                byte[] beaconMask = prederivedBeaconMask ?? RoiBorderMarker.DeriveBeaconMask(password);
 
                 // Step 0: Resolve ROI & Bit-Plane Matrix — Multi-Stage Discovery (Border Beacon -> AI Silhouette -> Canny -> Full Frame)
                 RoiMask? activeExtractionMask = null;
@@ -122,7 +124,7 @@ namespace FypKarls.Workflows
                     RoiBorderMarker.AnalyzeRoi(roi, out int minX, out int minY, out int rw, out int rh, out RoiType detectedType);
                     if (detectedType == RoiType.ManualBox || detectedType == RoiType.Full)
                     {
-                        if (RoiBorderMarker.TryDetectBorder(stegoImage, password, out var borderInfo, out _, out var coreRoi) && coreRoi != null
+                        if (RoiBorderMarker.TryDetectBorder(stegoImage, password, out var borderInfo, out _, out var coreRoi, beaconMask) && coreRoi != null
                             && borderInfo != null && Math.Abs(borderInfo.X - minX) <= 1 && Math.Abs(borderInfo.Y - minY) <= 1
                             && Math.Abs(borderInfo.Width - rw) <= 2 && Math.Abs(borderInfo.Height - rh) <= 2)
                         {
@@ -166,7 +168,7 @@ namespace FypKarls.Workflows
                         borderPixels.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
                         CustomLsbConfig? silBeaconMatrix = null;
                         bool silHasBeaconMatrix = false;
-                        if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, borderPixels, password, out var silInfo) && silInfo != null)
+                        if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, borderPixels, password, out var silInfo, beaconMask) && silInfo != null)
                         {
                             silHasBeaconMatrix = silInfo.HasBeaconMatrix;
                             silBeaconMatrix = silInfo.DetectedMatrix;
@@ -194,7 +196,7 @@ namespace FypKarls.Workflows
                 {
                     // Auto-Detect:
                     // Stage 1: Probe Manual Box / Full Frame perimeter beacon (also recovers arbitrary 9-bit RGB matrix in O(1))
-                    if (RoiBorderMarker.TryDetectBorder(stegoImage, password, out var borderInfo, out _, out var coreRoi) && coreRoi != null && borderInfo != null)
+                    if (RoiBorderMarker.TryDetectBorder(stegoImage, password, out var borderInfo, out _, out var coreRoi, beaconMask) && coreRoi != null && borderInfo != null)
                     {
                         activeExtractionMask = coreRoi;
                         detectedInfo = borderInfo;
@@ -213,50 +215,53 @@ namespace FypKarls.Workflows
                     else
                     {
                         // Stage 2: Probe AI Silhouette via YOLOv8 (using 0xF8 bitmask invariance)
-                        try
+                        if (allowAiStage)
                         {
-                            string modelPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models", "yolov8n-seg.onnx");
-                            if (!System.IO.File.Exists(modelPath))
+                            try
                             {
-                                modelPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Models", "yolov8n-seg.onnx");
-                            }
-
-                            if (System.IO.File.Exists(modelPath))
-                            {
-                                var generator = YoloRoiGenerator.GetShared(modelPath);
-                                var aiMask = generator.GenerateMask(stegoImage);
-                                if (aiMask.EligiblePixelCount > 50)
+                                string modelPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models", "yolov8n-seg.onnx");
+                                if (!System.IO.File.Exists(modelPath))
                                 {
-                                    var (aiCore, aiBorder) = RoiBorderMarker.SeparateBorderAndCore(aiMask);
-                                    aiBorder.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
-                                    CustomLsbConfig? beaconMatrix = null;
-                                    bool hasBeaconMatrix = false;
-                                    if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, aiBorder, password, out var aiBeacon) && aiBeacon != null)
-                                    {
-                                        hasBeaconMatrix = aiBeacon.HasBeaconMatrix;
-                                        beaconMatrix = aiBeacon.DetectedMatrix;
-                                    }
+                                    modelPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Models", "yolov8n-seg.onnx");
+                                }
 
-                                    var probeCfg = effectiveConfig ?? beaconMatrix;
-                                    bool allowLegacyProbe = effectiveConfig == null && !hasBeaconMatrix && autoDetectMatrix;
-                                    if (TryMatchMagic(stegoImage, aiCore, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedAiCore))
+                                if (System.IO.File.Exists(modelPath))
+                                {
+                                    var generator = YoloRoiGenerator.GetShared(modelPath);
+                                    var aiMask = generator.GenerateMask(stegoImage);
+                                    if (aiMask.EligiblePixelCount > 50)
                                     {
-                                        activeExtractionMask = aiCore;
-                                        effectiveConfig = matchedAiCore;
-                                        RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
-                                        detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedAiCore };
-                                    }
-                                    else if (TryMatchMagic(stegoImage, aiMask, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedAiMask))
-                                    {
-                                        activeExtractionMask = aiMask;
-                                        effectiveConfig = matchedAiMask;
-                                        RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
-                                        detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedAiMask };
+                                        var (aiCore, aiBorder) = RoiBorderMarker.SeparateBorderAndCore(aiMask);
+                                        aiBorder.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
+                                        CustomLsbConfig? beaconMatrix = null;
+                                        bool hasBeaconMatrix = false;
+                                        if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, aiBorder, password, out var aiBeacon, beaconMask) && aiBeacon != null)
+                                        {
+                                            hasBeaconMatrix = aiBeacon.HasBeaconMatrix;
+                                            beaconMatrix = aiBeacon.DetectedMatrix;
+                                        }
+
+                                        var probeCfg = effectiveConfig ?? beaconMatrix;
+                                        bool allowLegacyProbe = effectiveConfig == null && !hasBeaconMatrix && autoDetectMatrix;
+                                        if (TryMatchMagic(stegoImage, aiCore, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedAiCore))
+                                        {
+                                            activeExtractionMask = aiCore;
+                                            effectiveConfig = matchedAiCore;
+                                            RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
+                                            detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedAiCore };
+                                        }
+                                        else if (TryMatchMagic(stegoImage, aiMask, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedAiMask))
+                                        {
+                                            activeExtractionMask = aiMask;
+                                            effectiveConfig = matchedAiMask;
+                                            RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
+                                            detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedAiMask };
+                                        }
                                     }
                                 }
                             }
+                            catch { }
                         }
-                        catch { }
 
                         // Stage 3: Probe Classical Grayscale Canny Edge Mask (using 0xF8 bitmask invariance)
                         if (activeExtractionMask == null)
@@ -270,7 +275,7 @@ namespace FypKarls.Workflows
                                     cannyBorder.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
                                     CustomLsbConfig? beaconMatrix = null;
                                     bool hasBeaconMatrix = false;
-                                    if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, cannyBorder, password, out var cannyBeacon) && cannyBeacon != null)
+                                    if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, cannyBorder, password, out var cannyBeacon, beaconMask) && cannyBeacon != null)
                                     {
                                         hasBeaconMatrix = cannyBeacon.HasBeaconMatrix;
                                         beaconMatrix = cannyBeacon.DetectedMatrix;
