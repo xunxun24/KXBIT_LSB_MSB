@@ -248,23 +248,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Password visibility toggles
-    document.querySelectorAll('.btn-toggle-pwd').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const targetId = btn.dataset.target;
-            const input = document.getElementById(targetId);
-            if (input) {
-                if (input.type === 'password') {
-                    input.type = 'text';
-                    btn.textContent = '🙈';
-                } else {
-                    input.type = 'password';
-                    btn.textContent = '👁️';
-                }
-            }
-        });
-    });
-
     tabBtnSignin?.addEventListener('click', () => {
         tabBtnSignin.classList.add('active');
         tabBtnSignup?.classList.remove('active');
@@ -596,7 +579,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.input-with-icon').forEach(wrapper => {
         const input = wrapper.querySelector('input');
         const toggleBtn = wrapper.querySelector('.icon-btn');
-        if (input && toggleBtn) {
+        if (input && toggleBtn && toggleBtn.dataset.pwdBound !== '1') {
+            toggleBtn.dataset.pwdBound = '1';
             toggleBtn.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -2029,13 +2013,6 @@ document.addEventListener('DOMContentLoaded', () => {
         radio.addEventListener('change', () => {
             if (clsbExtManualRoiControls) clsbExtManualRoiControls.style.display = (radio.value === 'manual') ? 'block' : 'none';
         });
-    });
-
-    // Password Eye Toggle
-    const btnToggleClsbExtPwd = document.getElementById('btn-toggle-clsb-ext-pwd');
-    btnToggleClsbExtPwd?.addEventListener('click', () => {
-        const inp = document.getElementById('clsb-ext-password');
-        if (inp) inp.type = (inp.type === 'password') ? 'text' : 'password';
     });
 
     // Button Execute Custom LSB Extraction
@@ -5705,7 +5682,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const logoStatus = document.getElementById('video-logo-file-status');
 
         const pwdInput = document.getElementById('video-embed-password');
-        const btnTogglePwd = document.getElementById('btn-toggle-video-embed-pwd');
         const btnExecuteEmbed = document.getElementById('btn-execute-video-embed');
 
         // File drop & select handling
@@ -6670,19 +6646,6 @@ document.addEventListener('DOMContentLoaded', () => {
             updateVideoCapacityBudget();
         });
 
-        // Password visibility toggle
-        btnTogglePwd?.addEventListener('click', () => {
-            if (pwdInput) {
-                if (pwdInput.type === 'password') {
-                    pwdInput.type = 'text';
-                    btnTogglePwd.textContent = '🔒';
-                } else {
-                    pwdInput.type = 'password';
-                    btnTogglePwd.textContent = '👁️';
-                }
-            }
-        });
-
         // Budget Calculation & Update
         let videoCapDebounceTimer = null;
         let videoCapRequestSeq = 0;
@@ -7273,7 +7236,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const playerWrap = document.getElementById('vextract-player-wrap');
         const placeholder = document.getElementById('vextract-placeholder');
         const pwdInput = document.getElementById('vextract-password');
-        const btnTogglePwd = document.getElementById('btn-toggle-vextract-pwd');
         const btnExtract = document.getElementById('btn-execute-video-extract');
         const resultBox = document.getElementById('vextract-result-box');
         const resultMsg = document.getElementById('vextract-result-message');
@@ -7465,10 +7427,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.dataTransfer.files && e.dataTransfer.files[0]) {
                 loadVideoFile(e.dataTransfer.files[0]);
             }
-        });
-
-        btnTogglePwd?.addEventListener('click', () => {
-            if (pwdInput) pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
         });
 
         document.querySelectorAll('input[name="vextract-roi-mode"]').forEach(radio => {
