@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: kxbit-fyp-mvc
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true

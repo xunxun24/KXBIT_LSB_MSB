@@ -751,7 +751,9 @@ const BitEngine = {
 
     const { stageOrderId, stageOrder } = this.resolveStageOrder(src.stageOrder, src.stageOrderId);
 
-    const stage1BlockSize = (typeof src.stage1BlockSize === 'number') ? (src.stage1BlockSize | 0) : 1;
+    const stage1BlockSize = (typeof src.stage1BlockSize === 'number')
+      ? (src.stage1BlockSize | 0)
+      : ((typeof src.blockSize === 'number') ? (src.blockSize | 0) : 1);
     if (stage1BlockSize < 1 || stage1BlockSize > 32) {
       throw new Error(`Invalid Stage 1 pixel block size (${stage1BlockSize}): Must be an integer between 1 and 32.`);
     }
@@ -4758,13 +4760,160 @@ const BitEngine = {
   },
 
   /* ==========================================================================
-     PHASE 4–6: KXBIT SELF-DESCRIBING ENCRYPTED VIDEO CONTAINER (.kxv)
-     & FRAME-DEPENDENT SELECTIVE FACE MSB ENCRYPTION / DECRYPTION
+     PHASE 4–6: KXBIT SELF-DESCRIBING ENCRYPTED VIDEO CONTAINER (.kxv v1 & v2)
+     & FRAME-DEPENDENT SELECTIVE 3-STAGE VIDEO ENCRYPTION / DECRYPTION
      ========================================================================== */
   KXV_MAGIC: 'KXBITVID',
   KXV_VERSION: 1,
+  KXV_VERSION_V2: 2,
   KXV_ALGO_VERSION: 1,
+  KXV_ALGO_VERSION_V2: 2,
   KXV_HEADER_SIZE: 108, // 8B magic + 4B ver/flags/k + 16B dims/frames/iters + 16B salt + 32B cipherTag + 32B plainTag
+  KXV_LIMITS: {
+    MAX_WIDTH: 1920,
+    MAX_HEIGHT: 1920,
+    MAX_FRAMES: 360,
+    MAX_DURATION_SEC: 10,
+    TARGET_FPS: 15,
+    MAX_LANDSCAPE_W: 854,
+    MAX_LANDSCAPE_H: 480,
+    MAX_PORTRAIT_W: 480,
+    MAX_PORTRAIT_H: 854,
+    MAX_META_BYTES: 4 * 1024 * 1024,
+    MAX_MASK_BLOCK_BYTES: 32 * 1024 * 1024,
+    MAX_DECOMPRESSED_MASK_BYTES: 64 * 1024 * 1024,
+    MAX_AUDIO_BYTES: 30 * 1024 * 1024,
+    MAX_PNG_FRAME_BYTES: 16 * 1024 * 1024
+  },
+
+  /**
+   * Standard RFC 2104 HMAC-SHA-256 built over the existing synchronous sha256Bytes.
+   */
+  hmacSha256Bytes(keyBytes, messageBytes) {
+    const blockSize = 64;
+    let key = keyBytes instanceof Uint8Array ? keyBytes : new TextEncoder().encode(String(keyBytes || ''));
+    const msg = messageBytes instanceof Uint8Array ? messageBytes : new TextEncoder().encode(String(messageBytes || ''));
+    if (key.length > blockSize) {
+      key = sha256Bytes(key);
+    }
+    const oKeyPad = new Uint8Array(blockSize + 32);
+    const iKeyPad = new Uint8Array(blockSize + msg.length);
+    for (let i = 0; i < blockSize; i++) {
+      const kb = i < key.length ? key[i] : 0;
+      oKeyPad[i] = kb ^ 0x5c;
+      iKeyPad[i] = kb ^ 0x36;
+    }
+    iKeyPad.set(msg, blockSize);
+    const innerHash = sha256Bytes(iKeyPad);
+    oKeyPad.set(innerHash, blockSize);
+    return sha256Bytes(oKeyPad);
+  },
+
+  /**
+   * RFC 5869 HKDF-Expand using HMAC-SHA-256.
+   */
+  hkdfSha256Expand(prk32, infoBytes, length = 32) {
+    const info = infoBytes instanceof Uint8Array ? infoBytes : new TextEncoder().encode(String(infoBytes || ''));
+    const n = Math.ceil(length / 32);
+    if (n > 255) throw new Error("HKDF-Expand output length too large.");
+    const okm = new Uint8Array(n * 32);
+    let prev = new Uint8Array(0);
+    for (let i = 1; i <= n; i++) {
+      const buf = new Uint8Array(prev.length + info.length + 1);
+      buf.set(prev, 0);
+      buf.set(info, prev.length);
+      buf[prev.length + info.length] = i;
+      prev = this.hmacSha256Bytes(prk32, buf);
+      okm.set(prev, (i - 1) * 32);
+    }
+    return okm.subarray(0, length);
+  },
+
+  /**
+   * Compute normalized processing dimensions for short video encryption:
+   * - Landscape: max 854 x 480
+   * - Portrait:  max 480 x 854
+   * - Preserves original aspect ratio, never upscales, rounds to even dimensions >= 2.
+   */
+  computeNormalizedVideoDimensions(origW, origH, opts = {}) {
+    const srcW = Math.max(2, Math.round(Number(origW) || 0));
+    const srcH = Math.max(2, Math.round(Number(origH) || 0));
+    const isPortrait = srcH > srcW;
+    const maxW = isPortrait ? (opts.maxPortraitW || this.KXV_LIMITS.MAX_PORTRAIT_W) : (opts.maxLandscapeW || this.KXV_LIMITS.MAX_LANDSCAPE_W);
+    const maxH = isPortrait ? (opts.maxPortraitH || this.KXV_LIMITS.MAX_PORTRAIT_H) : (opts.maxLandscapeH || this.KXV_LIMITS.MAX_LANDSCAPE_H);
+    const scale = Math.min(1, maxW / srcW, maxH / srcH);
+    const rawW = srcW * scale;
+    const rawH = srcH * scale;
+    // Nearest even dimensions for codec compatibility while staying within bounds
+    const width = Math.max(2, Math.min(maxW, Math.round(rawW / 2) * 2));
+    const height = Math.max(2, Math.min(maxH, Math.round(rawH / 2) * 2));
+    return {
+      width,
+      height,
+      origWidth: srcW,
+      origHeight: srcH,
+      wasDownscaled: scale < 0.9999,
+      orientation: isPortrait ? 'portrait' : (srcW === srcH ? 'square' : 'landscape'),
+      aspectRatio: parseFloat((srcW / srcH).toFixed(4))
+    };
+  },
+
+  /**
+   * Linearly interpolate a Moving Custom ROI rectangle at `timestampMs` from sorted keyframes.
+   * Each keyframe: `{ timestampMs, x, y, width, height }` in processing pixel coordinates.
+   */
+  interpolateMovingRoiRect(keyframes, timestampMs, frameW, frameH) {
+    if (!Array.isArray(keyframes) || keyframes.length === 0) return null;
+    const sorted = keyframes.slice().sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0));
+    const clampRect = (r) => {
+      const x = Math.max(0, Math.min(frameW - 1, Math.round(r.x)));
+      const y = Math.max(0, Math.min(frameH - 1, Math.round(r.y)));
+      const w = Math.max(1, Math.min(frameW - x, Math.round(r.width)));
+      const h = Math.max(1, Math.min(frameH - y, Math.round(r.height)));
+      return { x, y, width: w, height: h };
+    };
+    if (sorted.length === 1 || timestampMs <= sorted[0].timestampMs) {
+      return clampRect(sorted[0]);
+    }
+    const last = sorted[sorted.length - 1];
+    if (timestampMs >= last.timestampMs) {
+      return clampRect(last);
+    }
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i];
+      const b = sorted[i + 1];
+      if (timestampMs >= a.timestampMs && timestampMs <= b.timestampMs) {
+        const span = Math.max(1, b.timestampMs - a.timestampMs);
+        const t = Math.max(0, Math.min(1, (timestampMs - a.timestampMs) / span));
+        return clampRect({
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          width: a.width + (b.width - a.width) * t,
+          height: a.height + (b.height - a.height) * t
+        });
+      }
+    }
+    return clampRect(last);
+  },
+
+  /**
+   * Build a binary Uint8Array(width * height) mask from a rectangle `{ x, y, width, height }`.
+   */
+  buildRectMask(frameW, frameH, rect) {
+    const mask = new Uint8Array(frameW * frameH);
+    if (!rect) return mask;
+    const x0 = Math.max(0, Math.min(frameW, Math.round(rect.x)));
+    const y0 = Math.max(0, Math.min(frameH, Math.round(rect.y)));
+    const x1 = Math.max(x0, Math.min(frameW, Math.round(rect.x + rect.width)));
+    const y1 = Math.max(y0, Math.min(frameH, Math.round(rect.y + rect.height)));
+    for (let y = y0; y < y1; y++) {
+      const row = y * frameW;
+      for (let x = x0; x < x1; x++) {
+        mask[row + x] = 1;
+      }
+    }
+    return mask;
+  },
 
   /**
    * Check whether a byte buffer starts with the 8-byte "KXBITVID" magic signature.
@@ -4778,14 +4927,7 @@ const BitEngine = {
   },
 
   /**
-   * Deterministic Frame-Dependent & Domain-Separated Key Derivation (HKDF-Expand style over SHA-256).
-   * Derives a unique, cryptographically isolated PRNG stream for a specific (frameIndex, domainLabel)
-   * from the 32-byte masterKey and 16-byte container salt.
-   *
-   * Domain labels:
-   * - "KXV_FRAME_STAGE1_PIXEL_PERM"
-   * - "KXV_FRAME_STAGE2_CHANNEL_PERM"
-   * - "KXV_FRAME_STAGE3_MSB_XOR"
+   * Deterministic Frame-Dependent & Domain-Separated Key Derivation (v1 legacy SHA-256).
    */
   deriveVideoFramePRNG(masterKey32, salt16, frameIndex, domainLabel) {
     if (!(masterKey32 instanceof Uint8Array) || masterKey32.length !== 32) {
@@ -4807,8 +4949,35 @@ const BitEngine = {
     msg.set(labelBytes, 52);
 
     const frameStageDigest = sha256Bytes(msg);
-    const hash32 = new Uint32Array(frameStageDigest.buffer, frameStageDigest.byteOffset, 8);
+    return this._createXoshiroFromDigest(frameStageDigest);
+  },
 
+  /**
+   * HKDF-SHA-256 Frame-Specific, Domain-Separated Key Stream Derivation (v2).
+   * Binds (masterKey32, salt16, frameIndex, stageDomain, algoVersion) cryptographically.
+   */
+  deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, domainLabel, algoVersion = 2) {
+    if (!(masterKey32 instanceof Uint8Array) || masterKey32.length !== 32) {
+      throw new Error("Invalid masterKey32 for frame key derivation.");
+    }
+    if (!(salt16 instanceof Uint8Array) || salt16.length !== 16) {
+      throw new Error("Invalid salt16 for frame key derivation.");
+    }
+    const encoder = new TextEncoder();
+    const labelBytes = encoder.encode(String(domainLabel || 'KXV_FRAME_STREAM_V2'));
+    // PRK = HMAC-SHA-256(salt16, masterKey32)
+    const prk = this.hmacSha256Bytes(salt16, masterKey32);
+    // Info = [algoVersion (1B)] || [frameIndex (4B BE)] || [labelBytes]
+    const info = new Uint8Array(5 + labelBytes.length);
+    info[0] = algoVersion & 0xFF;
+    new DataView(info.buffer).setUint32(1, frameIndex >>> 0, false);
+    info.set(labelBytes, 5);
+    const okm = this.hkdfSha256Expand(prk, info, 32);
+    return this._createXoshiroFromDigest(okm);
+  },
+
+  _createXoshiroFromDigest(digest32) {
+    const hash32 = new Uint32Array(digest32.buffer, digest32.byteOffset, 8);
     let s0 = (hash32[0] ^ hash32[4]) >>> 0;
     let s1 = (hash32[1] ^ hash32[5]) >>> 0;
     let s2 = (hash32[2] ^ hash32[6]) >>> 0;
@@ -4843,25 +5012,23 @@ const BitEngine = {
       next2Bits() {
         return (this.nextUint32() & 0x03);
       },
-      nextKBits(k) {
+      nextKBits(k = 2) {
         const kk = Math.max(1, Math.min(8, k | 0));
         return (this.nextUint32() & ((1 << kk) - 1));
-      },
-      nextKBits(k = 2) {
-        const mask = (1 << Math.max(1, Math.min(8, k))) - 1;
-        return (this.nextUint32() & mask);
       }
     };
   },
 
   /**
    * Selectively encrypt a single video frame using the 3-stage pipeline
-   * (Fisher-Yates Pixel Permutation -> RGB Channel Permutation -> k-MSB XOR)
-   * with frame-dependent, domain-separated key streams.
+   * with full Standard/Advanced stageConfig support (custom stage execution order,
+   * Stage 1 block sizes 1-32, Stage 2 Key-Driven Dynamic / Custom Keyed Sequence,
+   * Stage 3 k=1..8 & selectable R/G/B channels).
    * Pixels outside `binaryMask` remain 100% unchanged.
    */
-  encryptVideoFrameSelective(imageData, masterKey32, salt16, frameIndex, binaryMask = null, kVal = 2) {
-    const kk = Math.max(1, Math.min(8, kVal | 0));
+  encryptVideoFrameSelective(imageData, masterKey32, salt16, frameIndex, binaryMask = null, kVal = 2, stageConfig = null, algoVersion = 1) {
+    const cfg = stageConfig ? this.normalizeStageConfig({ ...stageConfig, k: stageConfig.k !== undefined ? stageConfig.k : kVal }) : null;
+    const kk = cfg ? cfg.k : Math.max(1, Math.min(8, kVal | 0));
     const totalPixels = imageData.width * imageData.height;
     if (binaryMask !== null) {
       if (!(binaryMask instanceof Uint8Array) || binaryMask.length !== totalPixels) {
@@ -4869,21 +5036,28 @@ const BitEngine = {
       }
     }
 
-    const prngPixel = this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE1_PIXEL_PERM');
-    const prngChannel = this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE2_CHANNEL_PERM');
-    const prngXor = this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE3_MSB_XOR');
+    const useV2 = algoVersion >= 2;
+    const prngPixel = useV2
+      ? this.deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE1_PIXEL_PERM_V2', algoVersion)
+      : this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE1_PIXEL_PERM');
+    const prngChannel = useV2
+      ? this.deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE2_CHANNEL_PERM_V2', algoVersion)
+      : this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE2_CHANNEL_PERM');
+    const prngXor = useV2
+      ? this.deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE3_MSB_XOR_V2', algoVersion)
+      : this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE3_MSB_XOR');
 
     const cloned = new ImageData(new Uint8ClampedArray(imageData.data), imageData.width, imageData.height);
-    return this._encryptWithStreams(cloned, prngPixel, prngChannel, prngXor, binaryMask, kk);
+    return this._encryptWithStreams(cloned, prngPixel, prngChannel, prngXor, binaryMask, kk, cfg);
   },
 
   /**
-   * Selectively decrypt a single video frame in exact reverse order
-   * (Reverse k-MSB XOR -> Reverse RGB Channel Permutation -> Reverse Fisher-Yates Pixel Permutation)
-   * using the stored binary mask and frame-dependent domain-separated keys.
+   * Selectively decrypt a single video frame in exact reverse execution order
+   * using the stored binary mask, stored stageConfig, and frame-dependent domain-separated keys.
    */
-  decryptVideoFrameSelective(imageData, masterKey32, salt16, frameIndex, binaryMask = null, kVal = 2) {
-    const kk = Math.max(1, Math.min(8, kVal | 0));
+  decryptVideoFrameSelective(imageData, masterKey32, salt16, frameIndex, binaryMask = null, kVal = 2, stageConfig = null, algoVersion = 1) {
+    const cfg = stageConfig ? this.normalizeStageConfig({ ...stageConfig, k: stageConfig.k !== undefined ? stageConfig.k : kVal }) : null;
+    const kk = cfg ? cfg.k : Math.max(1, Math.min(8, kVal | 0));
     const totalPixels = imageData.width * imageData.height;
     if (binaryMask !== null) {
       if (!(binaryMask instanceof Uint8Array) || binaryMask.length !== totalPixels) {
@@ -4891,34 +5065,53 @@ const BitEngine = {
       }
     }
 
-    const prngPixel = this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE1_PIXEL_PERM');
-    const prngChannel = this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE2_CHANNEL_PERM');
-    const prngXor = this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE3_MSB_XOR');
+    const useV2 = algoVersion >= 2;
+    const prngPixel = useV2
+      ? this.deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE1_PIXEL_PERM_V2', algoVersion)
+      : this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE1_PIXEL_PERM');
+    const prngChannel = useV2
+      ? this.deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE2_CHANNEL_PERM_V2', algoVersion)
+      : this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE2_CHANNEL_PERM');
+    const prngXor = useV2
+      ? this.deriveVideoFramePRNGv2(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE3_MSB_XOR_V2', algoVersion)
+      : this.deriveVideoFramePRNG(masterKey32, salt16, frameIndex, 'KXV_FRAME_STAGE3_MSB_XOR');
 
     const cloned = new ImageData(new Uint8ClampedArray(imageData.data), imageData.width, imageData.height);
-    return this._decryptWithStreams(cloned, prngPixel, prngChannel, prngXor, binaryMask, kk);
+    return this._decryptWithStreams(cloned, prngPixel, prngChannel, prngXor, binaryMask, kk, cfg);
   },
 
   /**
    * Compress an array of per-frame binary masks (`Uint8Array(W*H)` or null)
-   * using LEB128 Run-Length Encoding + ZLIB DEFLATE compression.
+   * using LEB128 Run-Length Encoding + identical-mask deduplication (v2) + ZLIB DEFLATE compression.
    */
-  async compressVideoMasksTable(masksArray, frameCount, totalPixels) {
-    const rleChunks = [];
+  async compressVideoMasksTable(masksArray, frameCount, totalPixels, useDedup = false) {
+    const entries = []; // { type: 'full' | 'ref' | 'rle', refIdx?, rle? }
+    const seenHashes = new Map(); // hex digest -> first frame index
     let totalBytes = 0;
+
     for (let i = 0; i < frameCount; i++) {
       const m = masksArray && masksArray[i] ? masksArray[i] : null;
-      let rle;
       if (!m) {
-        // Full-frame mask (all 1s) represented by 0 bytes
-        rle = new Uint8Array(0);
-      } else {
-        if (m.length !== totalPixels) {
-          throw new Error(`Invalid mask length at frame ${i}: expected ${totalPixels}, got ${m.length}.`);
-        }
-        rle = this.encodeMaskTrailer(m);
+        entries.push({ type: 'full' });
+        totalBytes += 4;
+        continue;
       }
-      rleChunks.push(rle);
+      if (m.length !== totalPixels) {
+        throw new Error(`Invalid mask length at frame ${i}: expected ${totalPixels}, got ${m.length}.`);
+      }
+
+      if (useDedup) {
+        const digestHex = this.bytesToHex(sha256Bytes(m));
+        if (seenHashes.has(digestHex)) {
+          entries.push({ type: 'ref', refIdx: seenHashes.get(digestHex) });
+          totalBytes += 8; // 4B sentinel 0xFFFFFFFF + 4B refIdx
+          continue;
+        }
+        seenHashes.set(digestHex, i);
+      }
+
+      const rle = this.encodeMaskTrailer(m);
+      entries.push({ type: 'rle', rle });
       totalBytes += 4 + rle.length;
     }
 
@@ -4926,20 +5119,34 @@ const BitEngine = {
     const dv = new DataView(rawTable.buffer);
     let pos = 0;
     for (let i = 0; i < frameCount; i++) {
-      const rle = rleChunks[i];
-      dv.setUint32(pos, rle.length, false);
-      pos += 4;
-      rawTable.set(rle, pos);
-      pos += rle.length;
+      const ent = entries[i];
+      if (ent.type === 'full') {
+        dv.setUint32(pos, 0, false);
+        pos += 4;
+      } else if (ent.type === 'ref') {
+        dv.setUint32(pos, 0xFFFFFFFF, false);
+        pos += 4;
+        dv.setUint32(pos, ent.refIdx >>> 0, false);
+        pos += 4;
+      } else {
+        dv.setUint32(pos, ent.rle.length >>> 0, false);
+        pos += 4;
+        rawTable.set(ent.rle, pos);
+        pos += ent.rle.length;
+      }
     }
     return zlibCompressBytes(rawTable);
   },
 
   /**
    * Decompress and validate the per-frame binary masks table from a `.kxv` container.
+   * Supports v1 (plain RLE) and v2 (RLE + identical-mask deduplication sentinel 0xFFFFFFFF).
    */
   async decompressVideoMasksTable(compressedBytes, frameCount, totalPixels) {
     const rawTable = await zlibDecompressBytes(compressedBytes);
+    if (rawTable.byteLength > this.KXV_LIMITS.MAX_DECOMPRESSED_MASK_BYTES) {
+      throw new Error(`Decompressed .kxv mask table (${rawTable.byteLength} bytes) exceeds safety limit.`);
+    }
     const dv = new DataView(rawTable.buffer, rawTable.byteOffset, rawTable.byteLength);
     let pos = 0;
     const masks = [];
@@ -4949,31 +5156,82 @@ const BitEngine = {
       }
       const rleLen = dv.getUint32(pos, false);
       pos += 4;
-      if (pos + rleLen > rawTable.byteLength) {
-        throw new Error(`Corrupted .kxv mask RLE stream at frame ${i}.`);
-      }
-      if (rleLen === 0) {
+      if (rleLen === 0xFFFFFFFF) {
+        if (pos + 4 > rawTable.byteLength) {
+          throw new Error(`Corrupted .kxv mask table: truncated deduplication reference at frame ${i}.`);
+        }
+        const refIdx = dv.getUint32(pos, false);
+        pos += 4;
+        if (refIdx >= masks.length) {
+          throw new Error(`Corrupted .kxv mask table: invalid reference frame index ${refIdx} at frame ${i}.`);
+        }
+        masks.push(new Uint8Array(masks[refIdx]));
+      } else if (rleLen === 0) {
         const fullMask = new Uint8Array(totalPixels);
         fullMask.fill(1);
         masks.push(fullMask);
       } else {
+        if (pos + rleLen > rawTable.byteLength) {
+          throw new Error(`Corrupted .kxv mask RLE stream at frame ${i}.`);
+        }
         const rleSlice = rawTable.subarray(pos, pos + rleLen);
         const decoded = this.decodeMaskTrailer(rleSlice, totalPixels);
         masks.push(decoded);
+        pos += rleLen;
       }
-      pos += rleLen;
     }
     return masks;
   },
 
   /**
-   * Compute domain-separated SHA-256 authentication tags for `.kxv` container integrity.
-   * - `cipherAuthTag`: authenticates header[0..43], JSON metadata, compressed masks, and all encrypted PNG frame bytes.
-   * - `plainAuthTag`: authenticates header[0..43] and the SHA-256 digest of every original plaintext frame's RGB bytes.
+   * Compute domain-separated authentication tags for `.kxv` container integrity.
+   * - v1: SHA-256 keyed prefix tag (backward compatible with legacy v1 `.kxv` files)
+   * - v2: RFC 2104 HMAC-SHA-256 keyed tag covering header[0..43], JSON metadata,
+   *       compressed masks, preserved audio payload, and all encrypted PNG frame bytes.
    */
-  computeKxvAuthTags(masterKey32, salt16, headerPrefix44, jsonMetaBytes, compressedMasksBytes, encryptedPngFrames, plaintextFrameHashes) {
+  computeKxvAuthTags(masterKey32, salt16, headerPrefix44, jsonMetaBytes, compressedMasksBytes, encryptedPngFrames, plaintextFrameHashes, audioBytes = null, containerVersion = 1) {
     const encoder = new TextEncoder();
 
+    let totalPngHold = 0;
+    const pngFrameDigests = new Uint8Array(encryptedPngFrames.length * 32);
+    for (let i = 0; i < encryptedPngFrames.length; i++) {
+      const d = sha256Bytes(encryptedPngFrames[i]);
+      pngFrameDigests.set(d, i * 32);
+      totalPngHold += encryptedPngFrames[i].byteLength;
+    }
+
+    if (containerVersion >= 2) {
+      const prk = this.hmacSha256Bytes(salt16, masterKey32);
+      const cipherKey = this.hkdfSha256Expand(prk, encoder.encode('KXV_HMAC_CIPHER_AUTH_V2'), 32);
+      const plainKey = this.hkdfSha256Expand(prk, encoder.encode('KXV_HMAC_PLAIN_AUTH_V2'), 32);
+      const audioDigest = (audioBytes && audioBytes.byteLength > 0) ? sha256Bytes(audioBytes) : new Uint8Array(32);
+      const audioLen = (audioBytes && audioBytes.byteLength > 0) ? audioBytes.byteLength : 0;
+
+      const cipherMsg = new Uint8Array(
+        44 + jsonMetaBytes.length + compressedMasksBytes.length + 32 + 4 + pngFrameDigests.length + 4
+      );
+      let cPos = 0;
+      cipherMsg.set(headerPrefix44.subarray(0, 44), cPos); cPos += 44;
+      cipherMsg.set(jsonMetaBytes, cPos); cPos += jsonMetaBytes.length;
+      cipherMsg.set(compressedMasksBytes, cPos); cPos += compressedMasksBytes.length;
+      cipherMsg.set(audioDigest, cPos); cPos += 32;
+      new DataView(cipherMsg.buffer).setUint32(cPos, audioLen >>> 0, false); cPos += 4;
+      cipherMsg.set(pngFrameDigests, cPos); cPos += pngFrameDigests.length;
+      new DataView(cipherMsg.buffer).setUint32(cPos, totalPngHold >>> 0, false);
+      const cipherAuthTag = this.hmacSha256Bytes(cipherKey, cipherMsg);
+
+      const plainMsg = new Uint8Array(44 + plaintextFrameHashes.length * 32);
+      let pPos = 0;
+      plainMsg.set(headerPrefix44.subarray(0, 44), pPos); pPos += 44;
+      for (let i = 0; i < plaintextFrameHashes.length; i++) {
+        plainMsg.set(plaintextFrameHashes[i], pPos);
+        pPos += 32;
+      }
+      const plainAuthTag = this.hmacSha256Bytes(plainKey, plainMsg);
+      return { cipherAuthTag, plainAuthTag };
+    }
+
+    // Legacy v1 tag computation
     const deriveTagKey = (domain) => {
       const dBytes = encoder.encode(domain);
       const buf = new Uint8Array(32 + 16 + dBytes.length);
@@ -4985,15 +5243,6 @@ const BitEngine = {
 
     const cipherKey = deriveTagKey('KXV_CIPHER_AUTH_TAG_V1');
     const plainKey = deriveTagKey('KXV_PLAIN_AUTH_TAG_V1');
-
-    // Hash all encrypted PNG frames into a single 32B digest
-    let totalPngHold = 0;
-    const pngFrameDigests = new Uint8Array(encryptedPngFrames.length * 32);
-    for (let i = 0; i < encryptedPngFrames.length; i++) {
-      const d = sha256Bytes(encryptedPngFrames[i]);
-      pngFrameDigests.set(d, i * 32);
-      totalPngHold += encryptedPngFrames[i].byteLength;
-    }
 
     const cipherMsg = new Uint8Array(
       32 + 44 + jsonMetaBytes.length + compressedMasksBytes.length + pngFrameDigests.length + 4
@@ -5021,12 +5270,10 @@ const BitEngine = {
   },
 
   /**
-   * Package a sequence of video frames and their exact face masks into a lossless,
-   * self-describing `.kxv` container (`encrypted_video.kxv`).
-   *
-   * @param {Array<{imageData: ImageData, mask: Uint8Array|null, timestampMs: number, faceCount?: number, trackIds?: number[]}>} framesInput
-   * @param {string|Uint8Array} passwordOrKey
-   * @param {object} options
+   * Package a sequence of video frames, their exact masks, stageConfig, and optional
+   * preserved unencrypted audio into a lossless, self-describing `.kxv` container.
+   * Supports v2 (default for new encryptions with stageConfig/audio/HMAC-SHA-256/HKDF)
+   * and v1 (explicit legacy mode via `options.containerVersion = 1`).
    */
   async encodeKXVContainer(framesInput, passwordOrKey, options = {}) {
     const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -5036,20 +5283,45 @@ const BitEngine = {
 
     const width = framesInput[0].imageData.width;
     const height = framesInput[0].imageData.height;
-    if (width <= 0 || height <= 0) {
-      throw new Error("Invalid video frame dimensions.");
+    if (width <= 0 || height <= 0 || width > this.KXV_LIMITS.MAX_WIDTH || height > this.KXV_LIMITS.MAX_HEIGHT) {
+      throw new Error(`Invalid video frame dimensions (${width}x${height}).`);
     }
     const frameCount = framesInput.length;
+    if (frameCount > this.KXV_LIMITS.MAX_FRAMES) {
+      throw new Error(`Frame count (${frameCount}) exceeds maximum supported limit (${this.KXV_LIMITS.MAX_FRAMES}).`);
+    }
     const totalPixels = width * height;
 
-    const kVal = Math.max(1, Math.min(8, (options.k !== undefined ? options.k : this.DEFAULT_K) | 0));
+    const containerVersion = options.containerVersion === 1 ? 1 : this.KXV_VERSION_V2;
+    const algoVersion = containerVersion >= 2 ? this.KXV_ALGO_VERSION_V2 : this.KXV_ALGO_VERSION;
+
+    const rawStageConfig = options.stageConfig
+      ? this.normalizeStageConfig({ ...options.stageConfig, k: options.stageConfig.k !== undefined ? options.stageConfig.k : (options.k !== undefined ? options.k : this.DEFAULT_K) })
+      : this.normalizeStageConfig({ k: options.k !== undefined ? options.k : this.DEFAULT_K });
+
+    const kVal = Math.max(1, Math.min(8, rawStageConfig.k | 0));
     const iterations = Math.max(1, (options.iterations !== undefined ? options.iterations : this.DEFAULT_KDF_ITERATIONS) | 0);
     const keyType = options.keyType === 'image' ? 'image' : 'text';
     const selectionMode = options.selectionMode === 'selected' ? 'selected' : 'all';
     const scope = options.scope || (selectionMode === 'selected' ? 'face_selected' : 'face_all');
-    const fps = options.fps || 24;
+    const fps = options.fps || this.KXV_LIMITS.TARGET_FPS;
     const durationSec = options.durationSec || parseFloat((frameCount / fps).toFixed(3));
     const selectedTrackIds = Array.isArray(options.selectedTrackIds) ? options.selectedTrackIds : [];
+
+    const audioBytes = (containerVersion >= 2 && options.audioBytes instanceof Uint8Array && options.audioBytes.byteLength > 0)
+      ? options.audioBytes
+      : null;
+    if (audioBytes && audioBytes.byteLength > this.KXV_LIMITS.MAX_AUDIO_BYTES) {
+      throw new Error(`Audio payload (${audioBytes.byteLength} bytes) exceeds maximum limit.`);
+    }
+    const audioMeta = audioBytes ? {
+      present: true,
+      encrypted: false,
+      mimeType: (options.audioMeta && options.audioMeta.mimeType) || 'audio/webm',
+      byteLength: audioBytes.byteLength,
+      durationSec: (options.audioMeta && options.audioMeta.durationSec) || durationSec,
+      notice: 'Audio is preserved without encryption.'
+    } : { present: false, encrypted: false };
 
     const salt16 = (options.salt instanceof Uint8Array && options.salt.length === 16)
       ? new Uint8Array(options.salt)
@@ -5070,6 +5342,9 @@ const BitEngine = {
     let framesWithFaces = 0;
 
     for (let i = 0; i < frameCount; i++) {
+      if (options.signal && options.signal.aborted) {
+        throw new Error('Video encryption cancelled by user.');
+      }
       const item = framesInput[i];
       if (!item || !item.imageData || item.imageData.width !== width || item.imageData.height !== height) {
         throw new Error(`Frame #${i} dimensions do not match container dimensions (${width}x${height}).`);
@@ -5102,8 +5377,17 @@ const BitEngine = {
       totalEncryptedPixels += activePixels;
       masksArray.push(mask);
 
-      // Perform 3-stage frame-dependent selective encryption
-      const encRes = this.encryptVideoFrameSelective(item.imageData, masterKey32, salt16, i, mask, kVal);
+      // Perform 3-stage frame-dependent selective encryption with full stageConfig support
+      const encRes = this.encryptVideoFrameSelective(
+        item.imageData,
+        masterKey32,
+        salt16,
+        i,
+        mask,
+        kVal,
+        containerVersion >= 2 ? rawStageConfig : null,
+        algoVersion
+      );
       encryptedFramesImageData.push(encRes.imageData);
       totalSwappedChannels += encRes.swappedCount;
       sumMse += encRes.mse;
@@ -5118,6 +5402,7 @@ const BitEngine = {
         faceCount: item.faceCount !== undefined ? item.faceCount : (activePixels > 0 ? 1 : 0),
         encryptedPixels: activePixels,
         coveragePct: parseFloat(((activePixels / totalPixels) * 100).toFixed(2)),
+        pngBytes: pngBytes.byteLength,
         mse: encRes.mse,
         psnr: encRes.psnr
       });
@@ -5127,18 +5412,20 @@ const BitEngine = {
       }
     }
 
-    // Compress all exact per-frame masks losslessly (RLE + ZLIB)
-    const compressedMasksBytes = await this.compressVideoMasksTable(masksArray, frameCount, totalPixels);
+    // Compress all exact per-frame masks losslessly (RLE + dedup for v2 + ZLIB)
+    const compressedMasksBytes = await this.compressVideoMasksTable(masksArray, frameCount, totalPixels, containerVersion >= 2);
 
     let flags = 0x01; // bit 0: selective mask table present
     if (keyType === 'image') flags |= 0x02;
     if (selectionMode === 'selected') flags |= 0x04;
+    if (audioBytes && audioBytes.byteLength > 0) flags |= 0x08; // bit 3: unencrypted audio block present
+    if (containerVersion >= 2) flags |= 0x10; // bit 4: full stageConfig + HKDF/HMAC v2
 
     const metadataObj = {
       format: 'KXBIT-KXV',
       identifier: this.KXV_MAGIC,
-      containerVersion: this.KXV_VERSION,
-      algoVersion: this.KXV_ALGO_VERSION,
+      containerVersion,
+      algoVersion,
       width,
       height,
       frameCount,
@@ -5149,10 +5436,37 @@ const BitEngine = {
       selectionMode,
       selectedTrackIds,
       k: kVal,
+      mode: rawStageConfig.isAdvanced ? 'advanced' : 'standard',
+      stageConfig: {
+        isAdvanced: !!rawStageConfig.isAdvanced,
+        stageOrder: rawStageConfig.stageOrder.slice(),
+        stage1Enabled: !!rawStageConfig.stage1Enabled,
+        stage2Enabled: !!rawStageConfig.stage2Enabled,
+        stage3Enabled: !!rawStageConfig.stage3Enabled,
+        stage1BlockSize: rawStageConfig.stage1BlockSize,
+        blockSize: rawStageConfig.stage1BlockSize,
+        stage2Mode: rawStageConfig.stage2Mode,
+        stage2AllowedMask: rawStageConfig.stage2AllowedMask,
+        stage2Sequence: rawStageConfig.stage2Sequence.slice(),
+        k: rawStageConfig.k,
+        channelMask: rawStageConfig.channelMask,
+        stage3Channels: { ...rawStageConfig.stage3Channels }
+      },
+      normalization: options.normalization || {
+        originalWidth: width,
+        originalHeight: height,
+        originalFps: fps,
+        originalDurationSec: durationSec,
+        trimStartSec: 0,
+        trimEndSec: durationSec,
+        wasDownscaled: false
+      },
+      customRoiMeta: options.customRoiMeta || null,
+      audio: audioMeta,
       pixelPermutation: 'FISHER_YATES_KEYED',
-      rgbPermutation: 'BIJECTIVE_6_PERM',
+      rgbPermutation: rawStageConfig.stage2Mode === 'sequence' ? 'CUSTOM_KEYED_SEQUENCE' : 'KEY_DRIVEN_DYNAMIC',
       keyType,
-      kdf: 'SHA256-ITERATED-HKDF-FRAME',
+      kdf: containerVersion >= 2 ? 'SHA256-ITERATED-HKDF-SHA256-HMAC' : 'SHA256-ITERATED-HKDF-FRAME',
       iterations,
       saltHex: this.bytesToHex(salt16),
       framesWithFaces,
@@ -5166,8 +5480,8 @@ const BitEngine = {
     // Build 44-byte header prefix
     const headerPrefix44 = new Uint8Array(44);
     for (let i = 0; i < 8; i++) headerPrefix44[i] = this.KXV_MAGIC.charCodeAt(i);
-    headerPrefix44[8] = this.KXV_VERSION & 0xFF;
-    headerPrefix44[9] = this.KXV_ALGO_VERSION & 0xFF;
+    headerPrefix44[8] = containerVersion & 0xFF;
+    headerPrefix44[9] = algoVersion & 0xFF;
     headerPrefix44[10] = flags & 0xFF;
     headerPrefix44[11] = kVal & 0xFF;
     const hDv = new DataView(headerPrefix44.buffer);
@@ -5184,7 +5498,9 @@ const BitEngine = {
       jsonMetaBytes,
       compressedMasksBytes,
       encryptedPngFrames,
-      plaintextFrameHashes
+      plaintextFrameHashes,
+      audioBytes,
+      containerVersion
     );
 
     let framesByteLen = 0;
@@ -5192,10 +5508,13 @@ const BitEngine = {
       framesByteLen += 4 + encryptedPngFrames[i].byteLength;
     }
 
+    const audioBlockTotalLen = containerVersion >= 2 ? (4 + (audioBytes ? audioBytes.byteLength : 0)) : 0;
+
     const totalContainerBytes =
       this.KXV_HEADER_SIZE +
       4 + jsonMetaBytes.byteLength +
       4 + compressedMasksBytes.byteLength +
+      audioBlockTotalLen +
       framesByteLen;
 
     const kxvBytes = new Uint8Array(totalContainerBytes);
@@ -5211,9 +5530,18 @@ const BitEngine = {
     dv.setUint32(pos, jsonMetaBytes.byteLength, false); pos += 4;
     kxvBytes.set(jsonMetaBytes, pos); pos += jsonMetaBytes.byteLength;
 
-    // 3. Compressed Exact Face Masks Block
+    // 3. Compressed Exact Masks Block
     dv.setUint32(pos, compressedMasksBytes.byteLength, false); pos += 4;
     kxvBytes.set(compressedMasksBytes, pos); pos += compressedMasksBytes.byteLength;
+
+    // 3b. Preserved Unencrypted Audio Block (v2 only)
+    if (containerVersion >= 2) {
+      const aLen = audioBytes ? audioBytes.byteLength : 0;
+      dv.setUint32(pos, aLen >>> 0, false); pos += 4;
+      if (aLen > 0) {
+        kxvBytes.set(audioBytes, pos); pos += aLen;
+      }
+    }
 
     // 4. Lossless PNG Encrypted Frames Table
     for (let i = 0; i < encryptedPngFrames.length; i++) {
@@ -5230,8 +5558,8 @@ const BitEngine = {
       kxvBytes,
       header: {
         magic: this.KXV_MAGIC,
-        version: this.KXV_VERSION,
-        algoVersion: this.KXV_ALGO_VERSION,
+        version: containerVersion,
+        algoVersion,
         flags,
         k: kVal,
         width,
@@ -5241,6 +5569,7 @@ const BitEngine = {
         keyType,
         selectionMode,
         scope,
+        hasAudio: !!(audioBytes && audioBytes.byteLength > 0),
         salt: salt16,
         saltHex: this.bytesToHex(salt16),
         cipherAuthTag,
@@ -5248,9 +5577,12 @@ const BitEngine = {
         plainAuthTag,
         plainAuthTagHex: this.bytesToHex(plainAuthTag)
       },
+      stageConfig: rawStageConfig,
       metadata: metadataObj,
       encryptedFrames: encryptedFramesImageData,
       masks: masksArray,
+      audioBytes,
+      audioMeta,
       stats: {
         frameCount,
         framesWithFaces,
@@ -5263,14 +5595,15 @@ const BitEngine = {
         containerSizeBytes: totalContainerBytes,
         metadataOverheadBytes: this.KXV_HEADER_SIZE + 8 + jsonMetaBytes.byteLength,
         maskStorageBytes: compressedMasksBytes.byteLength,
+        audioStorageBytes: audioBytes ? audioBytes.byteLength : 0,
         frameStorageBytes: framesByteLen
       }
     };
   },
 
   /**
-   * Parse and validate a `.kxv` container without requiring the secret key.
-   * Returns header, metadata, decompressed exact masks, and decoded encrypted preview frames.
+   * Parse and validate a `.kxv` container (v1 or v2) without requiring the secret key.
+   * Enforces strict bounds validation against malformed/malicious headers & decompression bombs.
    */
   async inspectKXVContainer(kxvInput, decodePreviewFrames = true) {
     const bytes = kxvInput instanceof Uint8Array ? kxvInput : new Uint8Array(kxvInput);
@@ -5280,7 +5613,9 @@ const BitEngine = {
 
     const version = bytes[8];
     const algoVersion = bytes[9];
-    if (version !== this.KXV_VERSION || algoVersion !== this.KXV_ALGO_VERSION) {
+    const isV1 = (version === this.KXV_VERSION && algoVersion === this.KXV_ALGO_VERSION);
+    const isV2 = (version === this.KXV_VERSION_V2 && algoVersion === this.KXV_ALGO_VERSION_V2);
+    if (!isV1 && !isV2) {
       throw new Error(`Unsupported .kxv container version (v${version}, algo v${algoVersion}).`);
     }
 
@@ -5296,11 +5631,11 @@ const BitEngine = {
     const frameCount = dv.getUint32(20, false);
     const iterations = dv.getUint32(24, false);
 
-    if (width <= 0 || height <= 0 || width > 4096 || height > 4096) {
-      throw new Error(`Invalid video dimensions (${width}x${height}) in .kxv header.`);
+    if (width <= 0 || height <= 0 || width > this.KXV_LIMITS.MAX_WIDTH || height > this.KXV_LIMITS.MAX_HEIGHT) {
+      throw new Error(`Invalid video dimensions (${width}x${height}) in .kxv header (limit ${this.KXV_LIMITS.MAX_WIDTH}x${this.KXV_LIMITS.MAX_HEIGHT}).`);
     }
-    if (frameCount <= 0 || frameCount > 1200) {
-      throw new Error(`Invalid frame count (${frameCount}) in .kxv header.`);
+    if (frameCount <= 0 || frameCount > this.KXV_LIMITS.MAX_FRAMES) {
+      throw new Error(`Invalid frame count (${frameCount}) in .kxv header (limit ${this.KXV_LIMITS.MAX_FRAMES}).`);
     }
     if (iterations <= 0 || iterations > 5000000) {
       throw new Error(`Invalid KDF iteration count (${iterations}) in .kxv header.`);
@@ -5315,8 +5650,8 @@ const BitEngine = {
     if (pos + 4 > bytes.byteLength) throw new Error('Truncated .kxv container before metadata block.');
     const jsonMetaLen = dv.getUint32(pos, false);
     pos += 4;
-    if (jsonMetaLen <= 0 || jsonMetaLen > 10 * 1024 * 1024 || pos + jsonMetaLen > bytes.byteLength) {
-      throw new Error('Corrupted .kxv metadata length.');
+    if (jsonMetaLen <= 0 || jsonMetaLen > this.KXV_LIMITS.MAX_META_BYTES || pos + jsonMetaLen > bytes.byteLength) {
+      throw new Error('Corrupted or oversized .kxv metadata length.');
     }
     const jsonMetaBytes = bytes.slice(pos, pos + jsonMetaLen);
     pos += jsonMetaLen;
@@ -5331,14 +5666,29 @@ const BitEngine = {
     if (pos + 4 > bytes.byteLength) throw new Error('Truncated .kxv container before mask block.');
     const maskBlockLen = dv.getUint32(pos, false);
     pos += 4;
-    if (maskBlockLen <= 0 || pos + maskBlockLen > bytes.byteLength) {
-      throw new Error('Corrupted .kxv compressed mask block length.');
+    if (maskBlockLen <= 0 || maskBlockLen > this.KXV_LIMITS.MAX_MASK_BLOCK_BYTES || pos + maskBlockLen > bytes.byteLength) {
+      throw new Error('Corrupted or oversized .kxv compressed mask block length.');
     }
     const compressedMasksBytes = bytes.slice(pos, pos + maskBlockLen);
     pos += maskBlockLen;
 
     const totalPixels = width * height;
     const masks = await this.decompressVideoMasksTable(compressedMasksBytes, frameCount, totalPixels);
+
+    // Optional preserved unencrypted audio block (v2)
+    let audioBytes = null;
+    if (version >= 2) {
+      if (pos + 4 > bytes.byteLength) throw new Error('Truncated .kxv container before audio block.');
+      const audioLen = dv.getUint32(pos, false);
+      pos += 4;
+      if (audioLen > this.KXV_LIMITS.MAX_AUDIO_BYTES || pos + audioLen > bytes.byteLength) {
+        throw new Error('Corrupted or oversized .kxv audio block length.');
+      }
+      if (audioLen > 0) {
+        audioBytes = bytes.slice(pos, pos + audioLen);
+        pos += audioLen;
+      }
+    }
 
     const encryptedPngFrames = [];
     const previewFrames = [];
@@ -5348,8 +5698,8 @@ const BitEngine = {
       }
       const pngLen = dv.getUint32(pos, false);
       pos += 4;
-      if (pngLen <= 0 || pos + pngLen > bytes.byteLength) {
-        throw new Error(`Corrupted .kxv encrypted PNG frame #${i} length.`);
+      if (pngLen <= 0 || pngLen > this.KXV_LIMITS.MAX_PNG_FRAME_BYTES || pos + pngLen > bytes.byteLength) {
+        throw new Error(`Corrupted or oversized .kxv encrypted PNG frame #${i} length.`);
       }
       const pngBytes = bytes.slice(pos, pos + pngLen);
       pos += pngLen;
@@ -5366,6 +5716,9 @@ const BitEngine = {
 
     const keyType = (flags & 0x02) ? 'image' : 'text';
     const selectionMode = (flags & 0x04) ? 'selected' : 'all';
+    const stageConfig = (version >= 2 && metadata.stageConfig)
+      ? this.normalizeStageConfig(metadata.stageConfig)
+      : this.normalizeStageConfig({ k: kVal });
 
     return {
       header: {
@@ -5381,6 +5734,7 @@ const BitEngine = {
         keyType,
         selectionMode,
         scope: metadata.scope || (selectionMode === 'selected' ? 'face_selected' : 'face_all'),
+        hasAudio: !!(audioBytes && audioBytes.byteLength > 0),
         salt: salt16,
         saltHex: this.bytesToHex(salt16),
         cipherAuthTag,
@@ -5388,77 +5742,85 @@ const BitEngine = {
         plainAuthTag,
         plainAuthTagHex: this.bytesToHex(plainAuthTag)
       },
+      stageConfig,
       metadata,
       masks,
+      audioBytes,
+      audioMeta: metadata.audio || { present: !!(audioBytes && audioBytes.byteLength > 0), encrypted: false },
       encryptedPngFrames,
       previewFrames,
+      stats: {
+        containerSizeBytes: bytes.byteLength,
+        maskStorageBytes: compressedMasksBytes.byteLength,
+        audioStorageBytes: audioBytes ? audioBytes.byteLength : 0,
+        frameStorageBytes: encryptedPngFrames.reduce((acc, b) => acc + b.byteLength, 0)
+      },
       rawInternal: {
         headerPrefix44,
         jsonMetaBytes,
-        compressedMasksBytes
+        compressedMasksBytes,
+        audioBytes
       }
     };
   },
 
   /**
-   * Decrypt a `.kxv` container using the provided password or key image.
+   * Decrypt a `.kxv` container (v1 or v2) using the provided password or key image.
    * Performs:
-   * 1. Pre-decryption `cipherAuthTag` verification (rejects wrong password or tampered container immediately).
-   * 2. Frame-by-frame reverse 3-stage decryption using exact stored masks (never reruns AI detection).
+   * 1. Pre-decryption keyed `cipherAuthTag` verification (HMAC-SHA-256 in v2, SHA-256 in v1).
+   * 2. Frame-by-frame reverse 3-stage decryption using exact stored stageConfig & masks (never reruns AI).
    * 3. Post-decryption `plainAuthTag` verification proving 0 different pixels across all frames.
    */
   async decryptKXVContainer(kxvInput, passwordOrKey, options = {}) {
     const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const inspected = await this.inspectKXVContainer(kxvInput, true);
-    const { header, metadata, masks, encryptedPngFrames, previewFrames, rawInternal } = inspected;
+    const { header, stageConfig, metadata, masks, audioBytes, audioMeta, encryptedPngFrames, previewFrames, rawInternal } = inspected;
 
     const masterKey32 = this.deriveMasterKeyIterated(passwordOrKey, header.salt, header.iterations);
 
     // 1. Verify ciphertext authentication tag BEFORE releasing any frames
-    const encoder = new TextEncoder();
-    const cipherDomain = encoder.encode('KXV_CIPHER_AUTH_TAG_V1');
-    const cKeyBuf = new Uint8Array(32 + 16 + cipherDomain.length);
-    cKeyBuf.set(masterKey32, 0);
-    cKeyBuf.set(header.salt, 32);
-    cKeyBuf.set(cipherDomain, 48);
-    const cipherKey = sha256Bytes(cKeyBuf);
-
-    let totalPngHold = 0;
-    const pngFrameDigests = new Uint8Array(encryptedPngFrames.length * 32);
-    for (let i = 0; i < encryptedPngFrames.length; i++) {
-      const d = sha256Bytes(encryptedPngFrames[i]);
-      pngFrameDigests.set(d, i * 32);
-      totalPngHold += encryptedPngFrames[i].byteLength;
-    }
-
-    const cipherMsg = new Uint8Array(
-      32 + 44 + rawInternal.jsonMetaBytes.length + rawInternal.compressedMasksBytes.length + pngFrameDigests.length + 4
+    const { cipherAuthTag: expectedCipherTag } = this.computeKxvAuthTags(
+      masterKey32,
+      header.salt,
+      rawInternal.headerPrefix44,
+      rawInternal.jsonMetaBytes,
+      rawInternal.compressedMasksBytes,
+      encryptedPngFrames,
+      [],
+      rawInternal.audioBytes,
+      header.version
     );
-    let cPos = 0;
-    cipherMsg.set(cipherKey, cPos); cPos += 32;
-    cipherMsg.set(rawInternal.headerPrefix44, cPos); cPos += 44;
-    cipherMsg.set(rawInternal.jsonMetaBytes, cPos); cPos += rawInternal.jsonMetaBytes.length;
-    cipherMsg.set(rawInternal.compressedMasksBytes, cPos); cPos += rawInternal.compressedMasksBytes.length;
-    cipherMsg.set(pngFrameDigests, cPos); cPos += pngFrameDigests.length;
-    new DataView(cipherMsg.buffer).setUint32(cPos, totalPngHold >>> 0, false);
-    const expectedCipherTag = sha256Bytes(cipherMsg);
 
+    let cipherMismatch = 0;
     for (let i = 0; i < 32; i++) {
-      if (expectedCipherTag[i] !== header.cipherAuthTag[i]) {
-        throw new Error('Decryption failed: Incorrect password / key image, or the .kxv container was modified (SHA-256 authentication tag mismatch).');
-      }
+      cipherMismatch |= (expectedCipherTag[i] ^ header.cipherAuthTag[i]);
+    }
+    if (cipherMismatch !== 0) {
+      throw new Error('Decryption failed: Incorrect password / key image, or the .kxv container was modified (authentication tag mismatch).');
     }
 
-    // 2. Decrypt each frame using its exact stored mask & frame-dependent domain keys
+    // 2. Decrypt each frame using its exact stored mask, stageConfig & frame-dependent domain keys
     const restoredFrames = [];
     const recoveredPlaintextHashes = [];
     const totalPixels = header.width * header.height;
     let totalRestoredChannels = 0;
 
     for (let i = 0; i < header.frameCount; i++) {
+      if (options.signal && options.signal.aborted) {
+        throw new Error('Video decryption cancelled by user.');
+      }
       const encImgData = previewFrames[i];
       const mask = masks[i];
-      const decRes = this.decryptVideoFrameSelective(encImgData, masterKey32, header.salt, i, mask, header.k);
+      const decRes = this.decryptVideoFrameSelective(
+        encImgData,
+        masterKey32,
+        header.salt,
+        i,
+        mask,
+        header.k,
+        header.version >= 2 ? stageConfig : null,
+        header.algoVersion
+      );
       restoredFrames.push(decRes.imageData);
       totalRestoredChannels += decRes.swappedCount;
 
@@ -5478,21 +5840,28 @@ const BitEngine = {
       rawInternal.jsonMetaBytes,
       rawInternal.compressedMasksBytes,
       encryptedPngFrames,
-      recoveredPlaintextHashes
+      recoveredPlaintextHashes,
+      rawInternal.audioBytes,
+      header.version
     );
 
+    let plainMismatch = 0;
     for (let i = 0; i < 32; i++) {
-      if (computedPlainTag[i] !== header.plainAuthTag[i]) {
-        throw new Error('Decryption integrity check failed: Recovered frame pixels did not match the plaintext verification tag.');
-      }
+      plainMismatch |= (computedPlainTag[i] ^ header.plainAuthTag[i]);
+    }
+    if (plainMismatch !== 0) {
+      throw new Error('Decryption integrity check failed: Recovered frame pixels did not match the plaintext verification tag.');
     }
 
     const totalTimeMs = parseFloat(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(2));
 
     return {
       header,
+      stageConfig,
       metadata,
       masks,
+      audioBytes,
+      audioMeta,
       encryptedFrames: previewFrames,
       restoredFrames,
       stats: {
@@ -5505,6 +5874,79 @@ const BitEngine = {
         totalTimeMs,
         avgFrameDecTimeMs: parseFloat((totalTimeMs / header.frameCount).toFixed(2))
       }
+    };
+  },
+
+  /**
+   * Compare two decoded video frame sequences (normalized original vs restored)
+   * across all frames and all 4 RGBA channels (32 bits/pixel):
+   * - Overall MSE = totalSumSq / (totalPixelsAllFrames * 4)
+   * - Overall PSNR = overallMse === 0 ? Infinity : 10 * log10(255^2 / overallMse)
+   * - Total Differing Bits via exact XOR popcount
+   * - Total Differing Pixels, Matching %, Matching Frames, Differing Frames, and per-frame breakdown
+   */
+  compareVideoFramesDetailed(origFrames, restoredFrames) {
+    if (!Array.isArray(origFrames) || !Array.isArray(restoredFrames) || origFrames.length === 0 || restoredFrames.length === 0) {
+      throw new Error('Both original and restored video frame sequences must be non-empty.');
+    }
+    if (origFrames.length !== restoredFrames.length) {
+      throw new Error(`Frame count mismatch: original has ${origFrames.length} frames, restored has ${restoredFrames.length} frames.`);
+    }
+
+    const frameCount = origFrames.length;
+    let totalPixelsAllFrames = 0;
+    let totalDifferentPixels = 0;
+    let totalDifferingBits = 0;
+    let totalSumSq = 0;
+    let matchingFrames = 0;
+    let differingFrames = 0;
+    const perFrame = [];
+
+    for (let f = 0; f < frameCount; f++) {
+      const cmp = this.compareImageDataDetailed(origFrames[f], restoredFrames[f]);
+      totalPixelsAllFrames += cmp.totalPixels;
+      totalDifferentPixels += cmp.differentPixels;
+      totalDifferingBits += cmp.differingBits;
+      totalSumSq += cmp.mse * (cmp.totalPixels * 4);
+      if (cmp.exactMatch) matchingFrames++;
+      else differingFrames++;
+
+      perFrame.push({
+        frameIndex: f,
+        width: cmp.width,
+        height: cmp.height,
+        differentPixels: cmp.differentPixels,
+        differingBits: cmp.differingBits,
+        matchingPct: cmp.matchingPct,
+        mse: cmp.mse,
+        psnr: cmp.psnr,
+        exactMatch: cmp.exactMatch
+      });
+    }
+
+    const totalMatchingPixels = totalPixelsAllFrames - totalDifferentPixels;
+    const matchingPct = totalPixelsAllFrames > 0 ? (totalMatchingPixels / totalPixelsAllFrames) * 100 : 100;
+    const overallMse = totalPixelsAllFrames > 0 ? totalSumSq / (totalPixelsAllFrames * 4) : 0;
+    const overallPsnr = overallMse === 0 ? Infinity : 10 * Math.log10((255 * 255) / overallMse);
+    const totalBitsAllFrames = totalPixelsAllFrames * 32;
+    const exactMatch = (totalDifferentPixels === 0 && totalDifferingBits === 0);
+
+    return {
+      frameCount,
+      width: origFrames[0].width,
+      height: origFrames[0].height,
+      totalPixels: totalPixelsAllFrames,
+      totalDifferentPixels,
+      totalMatchingPixels,
+      matchingPct,
+      overallMse,
+      overallPsnr,
+      totalDifferingBits,
+      totalBits: totalBitsAllFrames,
+      matchingFrames,
+      differingFrames,
+      exactMatch,
+      perFrame
     };
   },
 

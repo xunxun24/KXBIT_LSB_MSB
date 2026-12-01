@@ -1,0 +1,31 @@
+{
+  "name": "fyp_msb_1_video",
+  "version": "1.0.0",
+  "description": "A client-side web-based reversible image encryption, AI-assisted selective region encryption, and steganography suite built with HTML5, CSS3, and Vanilla JavaScript, deployed on **Cloudflare Pages**.",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/test_encrypted_png.mjs && node tests/test_kxv_video.mjs && node tests/test_ai_detection_accuracy.mjs && node tests/test_encrypted_video.mjs && node tests/test_mkv_ffv1.mjs && node tests/test_mvc_backend.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xunxun24/FYP_MSB_1_video.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/xunxun24/FYP_MSB_1_video/issues"
+  },
+  "homepage": "https://github.com/xunxun24/FYP_MSB_1_video#readme",
+  "devDependencies": {
+    "@ffmpeg/core": "^0.12.10"
+  }
+}

@@ -17,7 +17,7 @@
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-  <link rel="stylesheet" href="style.css?v=20261122_3">
+  <link rel="stylesheet" href="mvc/views/style.css?v=20261201_2">
   <script>
     (function () {
       try {
@@ -49,25 +49,25 @@
         <!-- Navigation Tabs -->
         <nav class="nav-tabs" role="tablist">
           <button class="nav-tab active" data-tab="encrypt-tab" id="tab-btn-encrypt">
-            <i class="fa-solid fa-lock"></i> Encrypt / Scramble
+            <i class="fa-solid fa-lock"></i> Image Encryption
           </button>
           <button class="nav-tab" data-tab="decrypt-tab" id="tab-btn-decrypt">
-            <i class="fa-solid fa-key"></i> Decrypt / Restore
+            <i class="fa-solid fa-key"></i> Image Decryption
           </button>
           <button class="nav-tab" data-tab="video-enc-tab" id="tab-btn-video-enc">
-            <i class="fa-solid fa-film"></i> Encrypt Video
+            <i class="fa-solid fa-film"></i> Video Encryption
           </button>
           <button class="nav-tab" data-tab="video-dec-tab" id="tab-btn-video-dec">
-            <i class="fa-solid fa-unlock-keyhole"></i> Decrypt Video
+            <i class="fa-solid fa-unlock-keyhole"></i> Video Decryption
           </button>
           <button class="nav-tab" data-tab="png-explorer-tab" id="tab-btn-png-explorer">
             <i class="fa-solid fa-microchip"></i> PNG Binary Explorer
           </button>
-          <button class="nav-tab" data-tab="stego-tab" id="tab-btn-stego">
-            <i class="fa-solid fa-user-ninja"></i> Invisible Steganography
+          <button class="nav-tab" data-tab="mkv-explorer-tab" id="tab-btn-mkv-explorer">
+            <i class="fa-solid fa-file-code"></i> MKV Binary Explorer
           </button>
-          <button class="nav-tab" data-tab="methodology-tab" id="tab-btn-methodology">
-            <i class="fa-solid fa-book-bookmark"></i> FYP Theory & Math
+          <button class="nav-tab" data-tab="video-explorer-tab" id="tab-btn-video-explorer">
+            <i class="fa-solid fa-magnifying-glass-chart"></i> Video Frame Explorer
           </button>
         </nav>
 
@@ -241,10 +241,9 @@
                   configuration.
                 </p>
                 <p class="mode-desc">
-                  <b>Stage 1:</b> Keyed Fisher–Yates Pixel Permutation (Enabled)<br>
-                  <b>Stage 2:</b> Key-Driven RGB Channel Permutation (Enabled • 6-color group rotation)<br>
-                  <b>Stage 3:</b> <i>k</i>-MSB XOR Encryption (Enabled • Default <i>k</i> = 2 • Red + Green + Blue
-                  channels)
+                  <b>Keyed Fisher–Yates Pixel Permutation</b> (Enabled)<br>
+                  <b>RGB Channel Permutation</b> (Enabled • 6-color group rotation)<br>
+                  <b>MSB XOR Encryption</b> (Enabled • Default <i>k</i> = 2 • Red + Green + Blue channels)
                 </p>
                 <!-- Hidden synced select for backward-compatible DOM.encKSelect references -->
                 <select id="enc-k-select" class="form-select msbx-k-select" style="display: none;">
@@ -285,8 +284,8 @@
                       </p>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                      <span class="badge-fyp" id="adv-stage-order-badge">Stage 1 → Stage 2 → Stage 3</span>
-                      <button type="button" class="btn btn-xs btn-outline" id="btn-adv-reset-order" title="Reset execution order to default (Stage 1 → Stage 2 → Stage 3)">
+                      <span class="badge-fyp" id="adv-stage-order-badge">Keyed Fisher–Yates Pixel Permutation → RGB Channel Permutation → MSB XOR Encryption</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-adv-reset-order" title="Reset execution order to default">
                         <i class="fa-solid fa-rotate-left"></i> Reset to Default Order
                       </button>
                     </div>
@@ -300,7 +299,7 @@
                 <details class="adv-stage-card" id="adv-card-stage1" open>
                   <summary class="adv-stage-summary">
                     <div class="adv-stage-title-wrap">
-                      <span class="adv-stage-num" id="adv-s1-num-badge">1st • Stage 1</span>
+                      <span class="adv-stage-num" id="adv-s1-num-badge">1st</span>
                       <strong>Keyed Fisher–Yates Pixel Permutation</strong>
                     </div>
                     <div class="adv-stage-controls-inline" onclick="event.stopPropagation();">
@@ -415,7 +414,7 @@
                 <details class="adv-stage-card" id="adv-card-stage2" open>
                   <summary class="adv-stage-summary">
                     <div class="adv-stage-title-wrap">
-                      <span class="adv-stage-num" id="adv-s2-num-badge">2nd • Stage 2</span>
+                      <span class="adv-stage-num" id="adv-s2-num-badge">2nd</span>
                       <strong>RGB Channel Permutation</strong>
                     </div>
                     <div class="adv-stage-controls-inline" onclick="event.stopPropagation();">
@@ -560,7 +559,7 @@
                 <details class="adv-stage-card" id="adv-card-stage3" open>
                   <summary class="adv-stage-summary">
                     <div class="adv-stage-title-wrap">
-                      <span class="adv-stage-num" id="adv-s3-num-badge">3rd • Stage 3</span>
+                      <span class="adv-stage-num" id="adv-s3-num-badge">3rd</span>
                       <strong>Configurable <i>k</i>-MSB XOR Encryption</strong>
                     </div>
                     <div class="adv-stage-controls-inline" onclick="event.stopPropagation();">
@@ -653,16 +652,6 @@
                   </div>
                 </details>
                 </div>
-              </div>
-
-              <!-- Optional Mask Privacy Protection Row -->
-              <div class="msbx-mask-privacy-row" id="enc-mask-privacy-row" style="margin-top: 10px;">
-                <label class="checkbox-inline" for="enc-protect-mask">
-                  <input type="checkbox" id="enc-protect-mask">
-                  <span><i class="fa-solid fa-user-shield"></i> <b>Optional Mask Privacy Protection:</b> XOR-encrypt
-                    selective segmentation mask inside <code>msBX</code> metadata so region shape is hidden until key is
-                    provided</span>
-                </label>
               </div>
             </div>
 
@@ -908,9 +897,6 @@
               <button type="button" class="pex-subtab" data-pex-tab="pex-panel-optimization"
                 id="pex-tab-btn-optimization">
                 <i class="fa-solid fa-compress"></i> 4. Metadata Optimization
-              </button>
-              <button type="button" class="pex-subtab" data-pex-tab="pex-panel-validation" id="pex-tab-btn-validation">
-                <i class="fa-solid fa-shield-halved"></i> 5. Validation
               </button>
             </div>
 
@@ -1762,302 +1748,461 @@
         </div>
       </section>
 
-      <!-- ================= TAB 3: INVISIBLE STEGANOGRAPHY ================= -->
-      <section id="stego-tab" class="tab-pane">
-        <div class="grid-2col">
-          <!-- Stego Embed Panel -->
-          <div class="panel glass">
-            <h2 class="panel-title"><i class="fa-solid fa-mask"></i> Hide Secret Data in Cover Image</h2>
-
-            <div class="stego-subtabs">
-              <button class="stego-type-btn active" data-type="embed">Hide Message</button>
-              <button class="stego-type-btn" data-type="extract">Extract Message</button>
-            </div>
-
-            <!-- EMBED SUBSECTION -->
-            <div id="stego-embed-sub">
-              <div class="drop-zone" id="stego-cover-zone">
-                <input type="file" id="stego-cover-input" accept="image/*" class="file-input">
-                <i class="fa-regular fa-image drop-icon"></i>
-                <p class="drop-text">Select Cover Image (Carrier)</p>
-              </div>
-
-              <div class="form-group margin-top">
-                <label for="stego-secret-text"><i class="fa-solid fa-message"></i> Secret Text Message to Hide:</label>
-                <textarea id="stego-secret-text" rows="4" placeholder="Enter confidential message here..."
-                  class="form-textarea"></textarea>
-              </div>
-
-              <div class="form-group">
-                <label for="stego-pwd"><i class="fa-solid fa-key"></i> Stego Encryption Password:</label>
-                <input type="password" id="stego-pwd" placeholder="Password to protect payload" class="form-input">
-              </div>
-
-              <button id="btn-stego-embed" class="btn btn-primary btn-block" disabled>
-                <i class="fa-solid fa-eye-slash"></i> Embed Secret into Carrier Image
-              </button>
-            </div>
-
-            <!-- EXTRACT SUBSECTION -->
-            <div id="stego-extract-sub" style="display:none;">
-              <div class="drop-zone" id="stego-stego-zone">
-                <input type="file" id="stego-stego-input" accept="image/*" class="file-input">
-                <i class="fa-solid fa-user-secret drop-icon"></i>
-                <p class="drop-text">Select Stego Image containing hidden data</p>
-              </div>
-
-              <div class="form-group margin-top">
-                <label for="stego-ext-pwd"><i class="fa-solid fa-key"></i> Extraction Password:</label>
-                <input type="password" id="stego-ext-pwd" placeholder="Enter password used during embedding"
-                  class="form-input">
-              </div>
-
-              <button id="btn-stego-extract" class="btn btn-primary btn-block" disabled>
-                <i class="fa-solid fa-box-open"></i> Extract Secret Payload
-              </button>
-            </div>
-          </div>
-
-          <!-- Stego Output / Secret Result -->
-          <div class="panel glass">
-            <h2 class="panel-title"><i class="fa-solid fa-bullseye"></i> Stegano Result</h2>
-
-            <div class="comp-box full-width">
-              <span class="comp-label">Stego Carrier Preview</span>
-              <canvas id="canvas-stego-result"></canvas>
-              <div class="no-image-placeholder" id="ph-stego-result">
-                <i class="fa-solid fa-user-shield"></i>
-                <p>Stego image preview</p>
-              </div>
-            </div>
-
-            <div class="secret-output-box margin-top" id="secret-output-container">
-              <h3><i class="fa-solid fa-envelope-open-text"></i> Extracted Secret Payload:</h3>
-              <div class="secret-text-box" id="extracted-payload-display">No message extracted yet.</div>
-            </div>
-
-            <div class="export-box margin-top">
-              <button id="btn-download-stego" class="btn btn-success btn-block" disabled>
-                <i class="fa-solid fa-download"></i> Save Stego Image (PNG)
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ================= TAB 3: ENCRYPT VIDEO (AI-BASED SELECTIVE FACE ENCRYPTION & .KXV CONTAINER) ================= -->
+      <!-- ================= TAB 3: VIDEO ENCRYPTION (SELECTIVE SHORT-VIDEO ENCRYPTION & MKV FFV1) ================= -->
       <section id="video-enc-tab" class="tab-pane">
         <div class="grid-2col">
           <!-- Video Encryption Control Panel -->
           <div class="panel glass">
-            <h2 class="panel-title"><i class="fa-solid fa-film"></i> AI Selective Face Video Encryption (.kxv)</h2>
+            <h2 class="panel-title"><i class="fa-solid fa-film"></i> Selective Video Encryption Controls (.kxv v2)</h2>
 
-            <!-- Video Upload Drop Zone -->
+            <!-- Step 1: Upload Video -->
             <div class="drop-zone" id="video-enc-drop-zone">
-              <input type="file" id="video-enc-file-input" accept="video/*,.mp4,.webm,.mov,.mkv,.avi,.m4v"
+              <input type="file" id="video-enc-file-input" accept="video/mp4,video/webm,video/*,.mp4,.webm,.mov,.m4v"
                 class="file-input">
               <i class="fa-solid fa-cloud-arrow-up drop-icon" id="video-enc-drop-icon"></i>
-              <p class="drop-text" id="video-enc-drop-text">Drag & drop a short video here or <span>Browse</span></p>
-              <p class="drop-subtext">Supports MP4 &amp; WebM (up to 5s recommended) • Outputs Self-Describing Lossless
-                <b>encrypted_video.kxv</b>
-              </p>
-              <div style="margin-top: 14px;">
+              <p class="drop-text" id="video-enc-drop-text">Drag &amp; drop a short video here or <span>Browse</span></p>
+              <p class="drop-subtext">MP4 &amp; WebM • Up to <b>10s</b> • Normalized to max <b>480p @ 15 FPS</b> (max 150 frames) • Outputs lossless <b>encrypted_video.kxv</b></p>
+              <div style="margin-top: 12px;">
                 <span class="btn btn-outline btn-sm" style="background: var(--bg-card); box-shadow: var(--shadow-sm);">
                   <i class="fa-solid fa-folder-open"></i> Choose Short Video
                 </span>
               </div>
             </div>
 
-            <!-- Inline Video Validation Banner -->
-            <div class="dec-error-banner" id="video-enc-validation-banner" style="display: none;">
+            <!-- Inline Video Validation / Error Banner -->
+            <div class="dec-error-banner" id="video-enc-error-banner" style="display: none;">
               <i class="fa-solid fa-triangle-exclamation"></i>
               <div class="dec-error-content">
-                <strong id="video-enc-validation-title">Video Validation Notice</strong>
-                <p id="video-enc-validation-msg"></p>
+                <strong>Video Notice</strong>
+                <p id="video-enc-error-text"></p>
               </div>
             </div>
 
-            <!-- Video File Metadata Chip -->
-            <div class="video-meta-chip margin-top" id="video-enc-meta-chip" style="display: none;">
-              <div class="meta-item"><i class="fa-solid fa-file-video"></i> <span
-                  id="meta-video-enc-name">sample.mp4</span></div>
-              <div class="meta-item"><i class="fa-solid fa-clock"></i> <span id="meta-video-enc-duration">0.0s</span>
-              </div>
-              <div class="meta-item"><i class="fa-solid fa-expand"></i> <span id="meta-video-enc-res">0 × 0</span></div>
-              <div class="meta-item"><i class="fa-solid fa-layer-group"></i> <span id="meta-video-enc-frames">0
-                  frames</span></div>
+            <!-- Detailed Video Metadata Grid -->
+            <div class="video-meta-grid margin-top" id="video-enc-meta-chip" style="display: none;">
+              <div class="vmeta-cell"><span class="vmeta-lbl">File</span><span class="vmeta-val" id="meta-video-enc-name">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">File Size</span><span class="vmeta-val" id="meta-video-enc-size">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Format</span><span class="vmeta-val" id="meta-video-enc-format">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Orig Duration</span><span class="vmeta-val" id="meta-video-enc-duration">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Orig Resolution</span><span class="vmeta-val" id="meta-video-enc-orig-res">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Orig FPS</span><span class="vmeta-val" id="meta-video-enc-orig-fps">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Processing Res</span><span class="vmeta-val" id="meta-video-enc-res">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Processing FPS</span><span class="vmeta-val" id="meta-video-enc-fps">15 FPS</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Est. Frames</span><span class="vmeta-val" id="meta-video-enc-frames">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Audio Track</span><span class="vmeta-val" id="meta-video-enc-audio">—</span></div>
             </div>
 
-            <!-- Frame Rate and Resolution Settings -->
-            <div class="settings-grid margin-top">
-              <div class="form-group">
-                <label for="video-enc-scale-select"><i class="fa-solid fa-compress"></i> Processing Resolution:</label>
-                <select id="video-enc-scale-select" class="form-select">
-                  <option value="320">320 × 240 (Fast &amp; Compact)</option>
-                  <option value="640" selected>640 × 360 (Standard HD-Ready)</option>
-                  <option value="original">Original Dimensions</option>
-                </select>
-              </div>
+            <!-- Normalization & Audio Preservation Notice -->
+            <div class="video-info-notice margin-top" id="video-enc-norm-notice" style="display: none;">
+              <i class="fa-solid fa-circle-info"></i>
+              <span id="video-enc-norm-notice-text">Normalized 15 FPS frames are the exact reference for lossless restoration.</span>
+            </div>
+            <div class="video-audio-notice margin-top" id="video-enc-audio-notice" style="display: none;">
+              <i class="fa-solid fa-volume-high"></i>
+              <span>Video regions are encrypted according to your selected configuration. Audio remains unencrypted.</span>
+            </div>
 
-              <div class="form-group">
-                <label for="video-enc-fps-select"><i class="fa-solid fa-gauge-high"></i> Frame Extraction Rate:</label>
-                <select id="video-enc-fps-select" class="form-select">
-                  <option value="12">12 FPS (Fast AI Scan &amp; Compact .kxv)</option>
-                  <option value="15" selected>15 FPS (Balanced Smoothness)</option>
-                  <option value="24">24 FPS (Cinema Standard)</option>
-                </select>
+            <!-- Step 2: Normalization Preferences & Segment Trim (User chooses BEFORE normalizing!) -->
+            <div class="video-trim-box margin-top" id="video-enc-trim-box" style="display: none;">
+              <div class="trim-header">
+                <label><i class="fa-solid fa-sliders"></i> Step 2: Choose Resolution, FPS &amp; Trim (Max 10.0s)</label>
+                <span class="badge-fyp" id="video-enc-trim-dur-badge">0.0s selected</span>
+              </div>
+              <div class="video-norm-controls-grid">
+                <div class="trim-field" style="width: auto; flex: 1; min-width: 130px;">
+                  <span>Target Resolution</span>
+                  <select id="video-enc-res-select" class="form-select">
+                    <option value="480" selected>480p (Fast &amp; Compact — max 854×480)</option>
+                    <option value="720">720p HD (Balanced — max 1280×720)</option>
+                    <option value="1080">1080p Full HD (High Detail — max 1920×1080)</option>
+                  </select>
+                </div>
+                <div class="trim-field" style="width: auto; flex: 1; min-width: 110px;">
+                  <span>Frame Rate (FPS)</span>
+                  <select id="video-enc-fps-select" class="form-select">
+                    <option value="15" selected>15 FPS (Fast)</option>
+                    <option value="24">24 FPS (Cinema)</option>
+                    <option value="30">30 FPS (Smooth)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="trim-inputs-row" style="margin-top: 8px;">
+                <div class="trim-field">
+                  <span>Start (s)</span>
+                  <input type="number" id="video-enc-trim-start" class="form-input" min="0" step="0.1" value="0.0">
+                </div>
+                <div class="trim-field">
+                  <span>End (s)</span>
+                  <input type="number" id="video-enc-trim-end" class="form-input" min="0.1" step="0.1" value="5.0">
+                </div>
+                <button type="button" id="btn-video-apply-trim" class="btn btn-primary btn-sm" style="flex: 1;">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i> Apply Settings &amp; Prepare Video Frames
+                </button>
               </div>
             </div>
 
-            <!-- AI Face Detection & Selection Mode Section -->
+            <!-- Step 3: Select Encryption Region (4 Modes matching Image Encryption) -->
             <div class="form-group margin-top">
               <div class="scope-header-flex">
-                <label><i class="fa-solid fa-user-check"></i> AI Face Detection &amp; Selection Mode:</label>
+                <label><i class="fa-solid fa-vector-square"></i> Select Encryption Region:</label>
                 <span class="ai-status-badge" id="video-ai-status-badge">
-                  <i class="fa-solid fa-brain"></i> Ready to Scan
+                  <i class="fa-solid fa-brain"></i> Ready
                 </span>
               </div>
 
-              <!-- Selection Mode Buttons (Mode A: All Faces, Mode B: Selected Tracked Faces, or Full Frame) -->
-              <div class="ai-scope-grid video-scope-grid" id="video-enc-scope-group">
-                <button type="button" class="ai-scope-btn active" data-vscope="face_all">
-                  <i class="fa-solid fa-users-viewfinder"></i>
-                  <span class="scope-btn-title">Mode A: All Faces</span>
-                  <span class="scope-btn-sub" id="sub-video-all-faces">Encrypt every face</span>
+              <div class="ai-scope-grid" id="video-enc-scope-selector">
+                <button type="button" class="ai-scope-btn active" data-video-scope="full">
+                  <i class="fa-solid fa-expand"></i>
+                  <span class="scope-btn-title">Entire Video</span>
+                  <span class="scope-btn-sub">Full frame (no AI scan)</span>
                 </button>
-                <button type="button" class="ai-scope-btn" data-vscope="face_selected">
-                  <i class="fa-solid fa-user-tag"></i>
-                  <span class="scope-btn-title">Mode B: Select Person</span>
-                  <span class="scope-btn-sub" id="sub-video-sel-faces">Track &amp; choose IDs</span>
+                <button type="button" class="ai-scope-btn" data-video-scope="face">
+                  <i class="fa-solid fa-face-viewfinder"></i>
+                  <span class="scope-btn-title">Face Encryption</span>
+                  <span class="scope-btn-sub" id="sub-video-face-count">AI face + tracking</span>
                 </button>
-                <button type="button" class="ai-scope-btn" data-vscope="full">
-                  <i class="fa-solid fa-border-all"></i>
-                  <span class="scope-btn-title">Entire Frame</span>
-                  <span class="scope-btn-sub">All pixels (100%)</span>
+                <button type="button" class="ai-scope-btn" data-video-scope="body">
+                  <i class="fa-solid fa-person-rays"></i>
+                  <span class="scope-btn-title">Body Encryption</span>
+                  <span class="scope-btn-sub" id="sub-video-body-count">AI body silhouette</span>
                 </button>
-              </div>
-
-              <!-- Scan & Detect Faces Button -->
-              <div style="margin-top: 10px;">
-                <button type="button" id="btn-video-scan-faces" class="btn btn-outline btn-block" disabled>
-                  <i class="fa-solid fa-wand-magic-sparkles"></i> Extract Frames &amp; Run AI Face Detection / Tracking
+                <button type="button" class="ai-scope-btn" data-video-scope="custom">
+                  <i class="fa-solid fa-crop-simple"></i>
+                  <span class="scope-btn-title">Custom ROI</span>
+                  <span class="scope-btn-sub">Static or Moving ROI</span>
                 </button>
               </div>
 
-              <!-- AI Detection Summary Banner -->
-              <div class="ai-detection-banner" id="video-ai-summary-banner" style="display: none;">
-                <span id="video-ai-summary-text"><i class="fa-solid fa-face-smile"></i> 0 faces detected across 0
-                  frames.</span>
-              </div>
-
-              <!-- Mode B: Tracked Person Selection Cards -->
-              <div id="video-tracked-persons-box" class="video-tracked-persons-box" style="display: none;">
-                <div class="tracked-persons-header">
-                  <span><i class="fa-solid fa-id-badge"></i> <b>Tracked Persons Across Frames:</b> Check which person(s)
-                    to encrypt</span>
-                  <span id="video-tracking-conf-badge" class="ai-status-badge ready">High Confidence</span>
+              <!-- Sub-panel: Face / Body Multi-Model AI Detection & Tracked Subject Selection -->
+              <div id="video-ai-subpanel" class="video-subpanel" style="display: none; margin-top: 10px;">
+                <!-- Inline AI Scanning Progress RIGHT AT THE TOP (no scrolling down!) -->
+                <div class="video-ai-inline-progress" id="video-ai-inline-progress" style="display: none;">
+                  <div class="progress-header">
+                    <span class="progress-title" id="video-ai-inline-status"><i class="fa-solid fa-wand-magic-sparkles fa-spin"></i> Multi-Model Canny/Scharr/MediaPipe AI scanning...</span>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="progress-pct" id="video-ai-inline-pct">0%</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-video-ai-inline-cancel"><i class="fa-solid fa-stop"></i> Stop</button>
+                    </div>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill" id="video-ai-inline-fill" style="width: 0%;"></div>
+                  </div>
+                  <div class="progress-sub">
+                    <span id="video-ai-inline-details">Frame 0 / 0</span>
+                    <span id="video-ai-inline-eta">Elapsed: 0.0s</span>
+                  </div>
                 </div>
-                <div id="video-tracked-persons-list" class="tracked-persons-grid"></div>
-                <div id="video-tracking-warning" class="roi-helper-bar" style="display: none; margin-top: 8px;"></div>
-              </div>
-            </div>
 
-            <!-- 3-Stage Algorithm & MSB k Selection -->
-            <div class="form-group margin-top">
-              <label><i class="fa-solid fa-layer-group"></i> 3-Stage Selective Video Encryption Pipeline:</label>
-              <div class="mode-card-single">
-                <div class="mode-header">
-                  <span class="mode-badge msb-badge"><i class="fa-solid fa-shield-halved"></i> Frame-Keyed 3-Stage MSB
-                    Cipher</span>
-                  <span class="mode-tag"><i class="fa-solid fa-lock"></i> Lossless .kxv</span>
+                <div class="video-submode-row">
+                  <button type="button" class="btn btn-xs btn-primary active" id="btn-video-ai-all" data-aimode="all">Encrypt All Detected</button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-video-ai-selected" data-aimode="selected">Select Specific Subject IDs</button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-video-scan-ai" disabled>
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> Re-Scan AI Frames
+                  </button>
                 </div>
-                <p class="mode-desc">
-                  <b>Stage 1:</b> Keyed Fisher–Yates Pixel Permutation (strictly inside exact face mask)<br>
-                  <b>Stage 2:</b> Bijective 6-Way RGB Channel Permutation per selected pixel<br>
-                  <b>Stage 3:</b> Configurable <i>k</i>-MSB XOR with HKDF Frame-Dependent Key Streams
+
+                <!-- Tracked Subjects Selection Cards (auto-shown after AI detection!) -->
+                <div id="video-tracked-persons-box" class="video-tracked-persons-box" style="display: none; margin-top: 10px;">
+                  <div class="tracked-persons-header">
+                    <span><i class="fa-solid fa-id-badge"></i> <b>Tracked Subjects:</b> Choose which ID(s) to encrypt</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span id="video-tracked-persons-count-badge" class="ai-status-badge ready">0 Tracked</span>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-video-ai-select-all">All</button>
+                      <button type="button" class="btn btn-xs btn-outline" id="btn-video-ai-deselect-all">None</button>
+                    </div>
+                  </div>
+                  <div id="video-tracked-persons-list" class="tracked-persons-grid"></div>
+                </div>
+
+                <!-- Inline Detected-Frames Quick Slider & Frame Selector -->
+                <div id="video-ai-frame-preview-bar" class="video-ai-frame-bar" style="display: none; margin-top: 10px;">
+                  <div class="tracked-persons-header" style="margin-bottom: 6px;">
+                    <span id="video-ai-detected-summary"><i class="fa-solid fa-film"></i> Detected in 0 / 0 frames</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <label for="video-ai-frame-select" style="font-size:11.5px;font-weight:600;margin:0;">Jump to Frame:</label>
+                      <select id="video-ai-frame-select" class="form-select" style="padding:2px 8px;font-size:11.5px;width:auto;"></select>
+                    </div>
+                  </div>
+                  <input type="range" id="video-ai-frame-slider" min="0" max="0" value="0" class="slider">
+                </div>
+
+                <div id="video-tracking-warning" class="roi-helper-bar" style="display: none; margin-top: 8px;">
+                  <i class="fa-solid fa-triangle-exclamation"></i>
+                  <span id="video-tracking-warning-text"></span>
+                </div>
+              </div>
+
+              <!-- Sub-panel: Custom ROI (Static ROI vs Moving Keyframe ROI) -->
+              <div id="video-custom-roi-subpanel" class="video-subpanel" style="display: none; margin-top: 10px;">
+                <div class="video-submode-row">
+                  <button type="button" class="btn btn-xs btn-primary active" id="btn-video-roi-static" data-roimode="static">Static ROI</button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-video-roi-moving" data-roimode="moving">Moving ROI (Keyframes)</button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-video-roi-clear">
+                    <i class="fa-solid fa-trash-can"></i> Reset ROI
+                  </button>
+                </div>
+                <p class="roi-hint-small" id="video-roi-hint">
+                  <i class="fa-solid fa-hand-pointer"></i> Drag directly on the Original Video canvas on the right to draw a rectangle.
                 </p>
-                <div class="msbx-k-row">
-                  <label for="video-enc-k-select"><i class="fa-solid fa-sliders"></i> Stage 3 MSB Bit Depth
-                    (<i>k</i>):</label>
-                  <select id="video-enc-k-select" class="form-select msbx-k-select">
-                    <option value="1">k = 1 bit (b₇ only)</option>
-                    <option value="2" selected>k = 2 bits (b₇b₆ — Default FYP Spec)</option>
-                    <option value="3">k = 3 bits (b₇..b₅)</option>
-                    <option value="4">k = 4 bits (Upper Nibble b₇..b₄)</option>
-                    <option value="5">k = 5 bits (b₇..b₃)</option>
-                    <option value="6">k = 6 bits (b₇..b₂)</option>
-                    <option value="7">k = 7 bits (b₇..b₁)</option>
-                    <option value="8">k = 8 bits (Full Byte XOR b₇..b₀)</option>
-                  </select>
+                <div id="video-moving-roi-controls" style="display: none; margin-top: 8px;">
+                  <div class="video-submode-row">
+                    <button type="button" class="btn btn-xs btn-success" id="btn-video-roi-add-kf">
+                      <i class="fa-solid fa-plus"></i> Save Keyframe at Current Frame
+                    </button>
+                    <span class="roi-kf-count" id="video-roi-kf-count">0 keyframes</span>
+                  </div>
+                  <div id="video-roi-kf-list" class="roi-kf-list"></div>
                 </div>
-                <input type="hidden" id="video-enc-algo-select" value="3stage">
               </div>
             </div>
 
-            <!-- Cryptographic Key Source Selection (Password OR Key Image) -->
+            <!-- Step 4: Choose Encryption Mode (Identical UI Design to Image Encryption!) -->
+            <div class="form-group margin-top">
+              <div class="scope-header-flex">
+                <label><i class="fa-solid fa-layer-group"></i> Choose Encryption Mode:</label>
+                <span class="badge-fyp" id="video-active-mode-badge">Standard 3-Stage Mode</span>
+              </div>
+
+              <!-- Two Selectable Mode Cards (Exact same style as Image Encryption) -->
+              <div class="key-selector-grid enc-mode-selector-grid" id="video-enc-mode-selector">
+                <button type="button" class="key-selector-card active" data-vmode="standard">
+                  <div class="key-card-radio" id="radio-video-mode-standard"><i class="fa-solid fa-circle-dot"></i></div>
+                  <div class="key-card-icon"><i class="fa-solid fa-shield-halved"></i></div>
+                  <div class="key-card-info">
+                    <span class="key-card-title">Standard Mode — Recommended</span>
+                    <span class="key-card-sub">Automatically encrypt using all three KXBIT stages.</span>
+                  </div>
+                </button>
+                <button type="button" class="key-selector-card" data-vmode="advanced">
+                  <div class="key-card-radio" id="radio-video-mode-advanced"><i class="fa-regular fa-circle"></i></div>
+                  <div class="key-card-icon"><i class="fa-solid fa-sliders"></i></div>
+                  <div class="key-card-info">
+                    <span class="key-card-title">Advanced Mode — Customize</span>
+                    <span class="key-card-sub">Customize stage order, pixel blocks, RGB permutation, and MSB XOR settings.</span>
+                  </div>
+                </button>
+              </div>
+
+              <!-- Standard Mode Summary Box (Exact same card as Image Encryption) -->
+              <div class="mode-card-single" id="video-standard-mode-desc">
+                <div class="mode-header">
+                  <span class="mode-badge msb-badge"><i class="fa-solid fa-lock"></i> Standard 3-Stage Reversible Pipeline</span>
+                  <span class="mode-tag"><i class="fa-solid fa-film"></i> Self-Describing <code>.kxv v2</code></span>
+                </div>
+                <p class="mode-desc" style="font-weight: 600; color: var(--text-main); margin-bottom: 6px;">
+                  Standard Mode automatically applies all three KXBIT encryption stages per frame with HKDF-SHA-256 frame keys.
+                </p>
+                <p class="mode-desc">
+                  <b>Keyed Fisher–Yates Pixel Permutation</b> (1×1 px • Enabled)<br>
+                  <b>RGB Channel Permutation</b> (6-color S₃ rotation • Enabled)<br>
+                  <b>MSB XOR Encryption</b> (Default <i>k</i> = 2 • Red + Green + Blue channels)
+                </p>
+              </div>
+
+              <!-- Advanced Mode Expandable Configuration Panel (Exact same UI classes as Image Encryption) -->
+              <div id="video-adv-panel" class="adv-mode-panel" style="display: none;">
+                <div class="adv-panel-topbar">
+                  <div class="adv-pipeline-summary">
+                    <i class="fa-solid fa-diagram-project"></i>
+                    <span id="video-stage-order-summary"><b>Active Pipeline:</b> Keyed Fisher–Yates Pixel Permutation → RGB Channel Permutation → MSB XOR Encryption</span>
+                  </div>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-video-reset-order">
+                    <i class="fa-solid fa-rotate-left"></i> Reset to Default Order
+                  </button>
+                </div>
+
+                <!-- Encryption Stage Execution Order -->
+                <div class="adv-order-box">
+                  <div class="adv-order-header">
+                    <div>
+                      <strong class="adv-order-title"><i class="fa-solid fa-arrow-down-short-wide"></i> Encryption Stage Execution Order</strong>
+                      <p class="help-text" style="margin: 2px 0 0 0;">Reorder stages with Up / Down buttons. Decryption automatically reverses your chosen order.</p>
+                    </div>
+                    <span class="badge-fyp" id="video-stage-order-badge">Keyed Fisher–Yates Pixel Permutation → RGB Channel Permutation → MSB XOR Encryption</span>
+                  </div>
+                  <div id="video-stage-order-list" class="adv-order-list" role="list"></div>
+                </div>
+
+                <!-- Dynamically Reordered Stage Cards Container -->
+                <div id="video-adv-stages-container" class="adv-stages-container">
+                  <!-- Stage 1 Card -->
+                  <details class="adv-stage-card" id="video-adv-card-s1" data-stage="1" open>
+                    <summary class="adv-stage-summary">
+                      <div class="adv-stage-title-wrap">
+                        <span class="adv-stage-num" id="video-s1-num-badge">1st</span>
+                        <strong>Keyed Fisher–Yates Pixel Permutation</strong>
+                      </div>
+                      <div class="adv-stage-controls-inline" onclick="event.stopPropagation();">
+                        <span class="adv-stage-badge enabled" id="video-s1-badge">ENABLED (1×1 px)</span>
+                        <label class="adv-switch" title="Enable or Disable Stage 1">
+                          <input type="checkbox" id="chk-video-s1-enabled" checked>
+                          <span class="adv-switch-slider"></span>
+                        </label>
+                      </div>
+                    </summary>
+                    <div class="adv-stage-body" id="video-s1-body">
+                      <p class="adv-stage-desc">Shuffles spatial <code>(x, y)</code> positions of target pixels or <code>B × B</code> blocks inside the selected region using per-frame HKDF-SHA-256 key streams.</p>
+                      <label style="font-size:12px;font-weight:600;display:block;margin-bottom:6px;"><i class="fa-solid fa-border-all"></i> Pixel Block Size (1×1 to 32×32 px):</label>
+                      <div class="adv-block-presets" id="video-s1-block-presets">
+                        <button type="button" class="adv-block-preset-btn active" data-vblock="1">1×1</button>
+                        <button type="button" class="adv-block-preset-btn" data-vblock="2">2×2</button>
+                        <button type="button" class="adv-block-preset-btn" data-vblock="4">4×4</button>
+                        <button type="button" class="adv-block-preset-btn" data-vblock="8">8×8</button>
+                        <button type="button" class="adv-block-preset-btn" data-vblock="16">16×16</button>
+                        <button type="button" class="adv-block-preset-btn" data-vblock="32">32×32</button>
+                      </div>
+                      <div class="adv-s1-apply-row">
+                        <div class="adv-s1-custom-input-wrap">
+                          <span style="font-size: 12px;">Custom (1–32):</span>
+                          <input type="number" id="video-s1-block-input" class="form-input adv-block-num-input" min="1" max="32" value="1">
+                        </div>
+                        <button type="button" class="btn btn-xs btn-outline" id="btn-video-s1-apply"><i class="fa-solid fa-eye"></i> Apply to Preview</button>
+                      </div>
+                    </div>
+                  </details>
+
+                  <!-- Stage 2 Card -->
+                  <details class="adv-stage-card" id="video-adv-card-s2" data-stage="2" open>
+                    <summary class="adv-stage-summary">
+                      <div class="adv-stage-title-wrap">
+                        <span class="adv-stage-num" id="video-s2-num-badge">2nd</span>
+                        <strong>RGB Channel Permutation</strong>
+                      </div>
+                      <div class="adv-stage-controls-inline" onclick="event.stopPropagation();">
+                        <span class="adv-stage-badge enabled" id="video-s2-badge">ENABLED (Key-Driven)</span>
+                        <label class="adv-switch" title="Enable or Disable Stage 2">
+                          <input type="checkbox" id="chk-video-s2-enabled" checked>
+                          <span class="adv-switch-slider"></span>
+                        </label>
+                      </div>
+                    </summary>
+                    <div class="adv-stage-body" id="video-s2-body">
+                      <p class="adv-stage-desc">Choose which RGB arrangements KXBIT can use across <i>S</i>₃ (<code>RGB, RBG, GRB, GBR, BRG, BGR</code>).</p>
+                      <div class="adv-mode-card-grid" style="margin-bottom: 10px;">
+                        <label class="adv-mode-card active" id="lbl-video-s2-dynamic" data-vs2mode="dynamic">
+                          <input type="radio" name="video-s2-mode-radio" id="btn-video-s2-dynamic" value="dynamic" checked>
+                          <div class="adv-mode-card-content">
+                            <div class="adv-mode-card-header"><strong>Key-Driven Dynamic</strong><span class="adv-stage-badge enabled">Default</span></div>
+                            <p>Independently pick an allowed RGB arrangement per pixel using your secret key.</p>
+                          </div>
+                        </label>
+                        <label class="adv-mode-card" id="lbl-video-s2-sequence" data-vs2mode="sequence">
+                          <input type="radio" name="video-s2-mode-radio" id="btn-video-s2-sequence" value="sequence">
+                          <div class="adv-mode-card-content">
+                            <div class="adv-mode-card-header"><strong>Custom Keyed Sequence</strong><span class="adv-stage-badge experimental">Ordered Cycle</span></div>
+                            <p>Cycle through your selected arrangements in your custom sequence order.</p>
+                          </div>
+                        </label>
+                      </div>
+                      <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;display:block;margin-bottom:6px;">Select RGB Arrangements (1 to 6):</label>
+                      <div class="adv-s2-perms-grid" id="video-s2-allowed-grid">
+                        <label class="adv-perm-chip active"><input type="checkbox" value="0" checked><span class="adv-perm-code">RGB</span><span class="adv-perm-sub">Identity</span></label>
+                        <label class="adv-perm-chip active"><input type="checkbox" value="1" checked><span class="adv-perm-code">RBG</span><span class="adv-perm-sub">Swap G↔B</span></label>
+                        <label class="adv-perm-chip active"><input type="checkbox" value="2" checked><span class="adv-perm-code">GRB</span><span class="adv-perm-sub">Swap R↔G</span></label>
+                        <label class="adv-perm-chip active"><input type="checkbox" value="3" checked><span class="adv-perm-code">GBR</span><span class="adv-perm-sub">Cycle Left</span></label>
+                        <label class="adv-perm-chip active"><input type="checkbox" value="4" checked><span class="adv-perm-code">BRG</span><span class="adv-perm-sub">Cycle Right</span></label>
+                        <label class="adv-perm-chip active"><input type="checkbox" value="5" checked><span class="adv-perm-code">BGR</span><span class="adv-perm-sub">Reverse</span></label>
+                      </div>
+                      <div id="video-s2-seq-box" style="display: none; margin-top: 10px;">
+                        <div class="adv-order-header">
+                          <span style="font-size: 12px;"><b>Arrange RGB Permutation Sequence:</b></span>
+                          <button type="button" class="btn btn-xs btn-outline" id="btn-video-s2-reset-seq">Reset Sequence</button>
+                        </div>
+                        <div id="video-s2-seq-list" class="adv-order-list"></div>
+                      </div>
+                    </div>
+                  </details>
+
+                  <!-- Stage 3 Card -->
+                  <details class="adv-stage-card" id="video-adv-card-s3" data-stage="3" open>
+                    <summary class="adv-stage-summary">
+                      <div class="adv-stage-title-wrap">
+                        <span class="adv-stage-num" id="video-s3-num-badge">3rd</span>
+                        <strong>MSB XOR Encryption</strong>
+                      </div>
+                      <div class="adv-stage-controls-inline" onclick="event.stopPropagation();">
+                        <span class="adv-stage-badge enabled" id="video-s3-badge">ENABLED (k=2 • R,G,B)</span>
+                        <label class="adv-switch" title="Enable or Disable Stage 3">
+                          <input type="checkbox" id="chk-video-s3-enabled" checked>
+                          <span class="adv-switch-slider"></span>
+                        </label>
+                      </div>
+                    </summary>
+                    <div class="adv-stage-body" id="video-s3-body">
+                      <p class="adv-stage-desc">XORs the top <i>k</i> Most Significant Bits (<i>b</i>₇..<i>b</i>₈₋ₖ) of selected RGB channels with per-frame HKDF keystreams.</p>
+                      <div class="msbx-k-row">
+                        <label for="video-enc-k-select">MSB Bit Depth (<i>k</i>):</label>
+                        <select id="video-enc-k-select" class="form-select msbx-k-select">
+                          <option value="1">k = 1 bit (b₇)</option>
+                          <option value="2" selected>k = 2 bits (b₇b₆ — Default)</option>
+                          <option value="3">k = 3 bits (b₇..b₅)</option>
+                          <option value="4">k = 4 bits (b₇..b₄)</option>
+                          <option value="5">k = 5 bits (b₇..b₃)</option>
+                          <option value="6">k = 6 bits (b₇..b₂)</option>
+                          <option value="7">k = 7 bits (b₇..b₁)</option>
+                          <option value="8">k = 8 bits (Full Byte b₇..b₀)</option>
+                        </select>
+                      </div>
+                      <div class="s3-channels-row" style="margin-top: 8px; display: flex; align-items: center; gap: 12px;">
+                        <span style="font-size: 12px; font-weight: 600;">Target Channels:</span>
+                        <label class="checkbox-inline"><input type="checkbox" id="chk-video-s3-r" checked> Red (R)</label>
+                        <label class="checkbox-inline"><input type="checkbox" id="chk-video-s3-g" checked> Green (G)</label>
+                        <label class="checkbox-inline"><input type="checkbox" id="chk-video-s3-b" checked> Blue (B)</label>
+                      </div>
+                      <div class="bit-plane-map" id="video-s3-bit-map" style="margin-top: 8px;"></div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 5: Master Encryption Key Source (Password OR Key Image) -->
             <div class="form-group margin-top">
               <label><i class="fa-solid fa-key"></i> Master Encryption Key Source:</label>
               <div class="key-selector-grid" id="video-enc-key-selector">
-                <button type="button" class="key-selector-card active" data-vkeytype="text">
+                <button type="button" class="key-selector-card active" data-key-type="password">
                   <div class="key-card-radio"><i class="fa-solid fa-circle-dot"></i></div>
                   <div class="key-card-icon"><i class="fa-solid fa-keyboard"></i></div>
                   <div class="key-card-info">
                     <span class="key-card-title">Text Password</span>
-                    <span class="key-card-sub">Salted SHA-256 + Frame HKDF</span>
+                    <span class="key-card-sub">Iterated SHA-256 + HKDF</span>
                   </div>
                 </button>
-                <button type="button" class="key-selector-card" data-vkeytype="image">
+                <button type="button" class="key-selector-card" data-key-type="image">
                   <div class="key-card-radio"><i class="fa-regular fa-circle"></i></div>
                   <div class="key-card-icon"><i class="fa-solid fa-image"></i></div>
                   <div class="key-card-info">
-                    <span class="key-card-title">Image as Key</span>
-                    <span class="key-card-sub">256-Bit Visual File Digest</span>
+                    <span class="key-card-title">Key Image</span>
+                    <span class="key-card-sub">256-Bit File Digest</span>
                   </div>
                 </button>
               </div>
 
-              <!-- Option A: Password -->
-              <div id="video-enc-text-key-box">
+              <div id="video-enc-pwd-group">
                 <div class="input-with-icon">
                   <i class="fa-solid fa-lock icon-left"></i>
-                  <input type="password" id="video-enc-password" placeholder="Enter secure password for video frames..."
+                  <input type="password" id="video-enc-password" placeholder="Enter secret password for video encryption..."
                     class="form-input" autocomplete="off">
-                  <button type="button" class="btn-toggle-pwd" id="toggle-video-enc-pwd"><i
-                      class="fa-solid fa-eye"></i></button>
+                  <button type="button" class="btn-toggle-pwd" id="toggle-video-enc-pwd"><i class="fa-solid fa-eye"></i></button>
                 </div>
               </div>
 
-              <!-- Option B: Key Image -->
-              <div id="video-enc-img-key-box" style="display: none; margin-top: 8px;">
-                <div class="key-image-upload-box" id="video-enc-key-image-dropzone">
+              <div id="video-enc-imgkey-group" style="display: none; margin-top: 8px;">
+                <div class="key-image-upload-box" id="video-enc-key-drop-zone">
                   <input type="file" id="video-enc-key-image-input" accept="image/*" style="display: none;">
-                  <div class="key-img-prompt" id="video-enc-key-img-prompt">
-                    <i class="fa-solid fa-cloud-arrow-up drop-icon" style="font-size: 24px; margin-bottom: 4px;"></i>
-                    <p style="font-size: 13px; font-weight: 600; color: var(--text-main);">Click or Drop Secret Key
-                      Image</p>
-                    <p style="font-size: 11px; color: var(--text-muted);">Exact image file required to decrypt the .kxv
-                      video</p>
-                  </div>
-                  <div class="key-img-card" id="video-enc-key-img-card" style="display: none;">
-                    <img id="video-enc-key-img-thumb" src="" alt="Key Thumbnail" class="key-img-thumb">
-                    <div class="key-img-info">
-                      <div class="key-img-name" id="video-enc-key-img-name">key.png</div>
-                      <div class="key-img-meta" id="video-enc-key-img-meta">0 KB</div>
-                      <div class="key-img-hash" id="video-enc-key-img-hash"><i class="fa-solid fa-fingerprint"></i>
-                        SHA-256: <span>...</span></div>
-                    </div>
-                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-enc-remove-key-img"><i
-                        class="fa-solid fa-xmark"></i></button>
+                  <div class="key-img-prompt" id="video-enc-key-drop-text">
+                    <i class="fa-solid fa-cloud-arrow-up drop-icon" style="font-size: 22px; margin-bottom: 4px;"></i>
+                    <p style="font-size: 13px; font-weight: 600;">Click or Drop Secret Key Image</p>
+                    <p style="font-size: 11px; color: var(--text-muted);">Exact image file required to decrypt the .kxv video</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Processing Progress Box -->
+            <!-- 6-Phase Processing Progress Box -->
             <div class="video-progress-box margin-top" id="video-enc-progress-box" style="display: none;">
               <div class="progress-header">
-                <span class="progress-title" id="video-enc-progress-status"><i
-                    class="fa-solid fa-circle-notch fa-spin"></i> Processing frames...</span>
+                <span class="progress-title" id="video-enc-progress-status"><i class="fa-solid fa-circle-notch fa-spin"></i> Preparing video...</span>
                 <span class="progress-pct" id="video-enc-progress-pct">0%</span>
               </div>
               <div class="progress-track">
@@ -2072,7 +2217,7 @@
             <!-- Action Buttons -->
             <div class="action-row margin-top">
               <button id="btn-process-video-enc" class="btn btn-primary btn-block" disabled>
-                <i class="fa-solid fa-lock"></i> Encrypt Selected Faces &amp; Generate .kxv
+                <i class="fa-solid fa-lock"></i> Execute Video Encryption (.kxv)
               </button>
               <button id="btn-cancel-video-enc" class="btn btn-outline" style="display: none;">
                 <i class="fa-solid fa-stop"></i> Cancel
@@ -2080,249 +2225,222 @@
             </div>
           </div>
 
-          <!-- Video Players, AI Face Outline Inspector & Results Panel -->
-          <div class="panel glass">
-            <h2 class="panel-title"><i class="fa-solid fa-circle-play"></i> AI Face Contour Preview &amp; Lossless .kxv
-              Playback</h2>
+          <!-- RIGHT PANEL: STICKY VIDEO PREVIEW PANEL (Stays in view while scrolling controls!) -->
+          <div class="panel glass video-sticky-preview-panel">
+            <h2 class="panel-title"><i class="fa-solid fa-circle-play"></i> Video Preview, Region Review &amp; Encrypted Output</h2>
 
-            <!-- Side by side video / lossless frame player preview -->
-            <div class="video-players-grid">
-              <!-- Left: Original Video / AI Face Outline Preview -->
-              <div class="video-card">
+            <div class="video-vertical-stack">
+              <!-- 1. TOP: ORIGINAL / NORMALIZED VIDEO + REGION REVIEW -->
+              <div class="video-card video-card-large">
                 <div class="video-card-header">
-                  <span class="video-tag orig"><i class="fa-solid fa-face-viewfinder"></i> Original + AI Face
-                    Outlines</span>
-                  <span class="video-time-tag" id="video-enc-orig-time">0:00</span>
+                  <span class="video-tag orig"><i class="fa-solid fa-video"></i> 1. Original / Normalized Video</span>
+                  <div class="video-header-tools">
+                    <span class="video-time-tag" id="video-enc-orig-time">Frame 0 / 0 (0.00s)</span>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-enc-fs-orig" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                  </div>
                 </div>
-                <div class="video-display-area">
-                  <video id="video-enc-orig-player" controls loop playsinline class="video-element"
-                    style="display: none;"></video>
+                <div class="video-display-area video-display-large">
+                  <video id="video-enc-orig-player" playsinline class="video-element" style="display: none;"></video>
                   <canvas id="canvas-video-enc-orig-frame" class="video-element" style="display: none;"></canvas>
                   <div class="no-image-placeholder" id="ph-video-enc-orig">
                     <i class="fa-solid fa-video"></i>
                     <p>No video loaded yet</p>
-                    <span class="sub-hint">Upload a short video (up to 5s) to detect &amp; encrypt faces</span>
+                    <span class="sub-hint">Upload an MP4 or WebM video (up to 10s, normalized to max 480p @ 15 FPS)</span>
+                  </div>
+                </div>
+
+                <!-- Dedicated Region Review & Frame Navigation Bar -->
+                <div class="video-scrubber-box" id="video-enc-scrubber-box" style="display: none;">
+                  <div class="scrubber-controls-row">
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-enc-prev" title="Previous Frame"><i class="fa-solid fa-backward-step"></i></button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-sync-play-enc" disabled><i class="fa-solid fa-play"></i> Play</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-sync-pause-enc" disabled><i class="fa-solid fa-pause"></i> Pause</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-enc-next" title="Next Frame"><i class="fa-solid fa-forward-step"></i></button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-sync-reset-enc" disabled><i class="fa-solid fa-rotate-left"></i> 0:00</button>
+                    <label class="checkbox-inline" style="font-size: 12px; margin-left: auto;">
+                      <input type="checkbox" id="chk-video-show-ai-overlay" checked>
+                      <span>Show ROI / Tracking Overlay</span>
+                    </label>
+                  </div>
+                  <input type="range" id="video-enc-frame-slider" min="0" max="0" value="0" class="slider">
+                  <div class="scrubber-header" style="margin-top: 4px;">
+                    <span id="video-enc-scrubber-label">Frame 1 / 1 (0.00s)</span>
+                    <span id="video-enc-scrubber-faces">Region: Entire Video</span>
+                  </div>
+                  <!-- Manual Mask Correction Bar (for AI modes) -->
+                  <div class="manual-mask-bar" id="video-manual-mask-bar" style="display: none;">
+                    <span style="font-size: 11.5px; font-weight: 600;"><i class="fa-solid fa-paintbrush"></i> Manual Mask Fix:</span>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-mask-off" data-brush="off">Off</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-mask-add" data-brush="add">+ Add Mask</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-mask-erase" data-brush="erase">- Erase Mask</button>
                   </div>
                 </div>
               </div>
 
-              <!-- Right: Encrypted Video (.kxv Lossless Frame Stream) -->
-              <div class="video-card">
+              <!-- 2. MIDDLE: LIVE THREE-STAGE VIDEO PREVIEW -->
+              <div class="video-card video-card-large">
                 <div class="video-card-header">
-                  <span class="video-tag enc"><i class="fa-solid fa-shield-halved"></i> Encrypted .kxv Stream</span>
-                  <span class="video-time-tag" id="video-enc-result-time">0:00</span>
+                  <span class="video-tag preview"><i class="fa-solid fa-wand-magic-sparkles"></i> 2. Live Three-Stage Preview</span>
+                  <div class="video-header-tools">
+                    <span class="preview-demo-badge">Illustrative Preview — Actual encryption uses your secret key</span>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-gen-preview" disabled>
+                      <i class="fa-solid fa-film"></i> Generate Video Preview
+                    </button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-cancel-preview" style="display: none;">Cancel</button>
+                  </div>
                 </div>
-                <div class="video-display-area">
+                <div class="video-display-area video-display-large">
+                  <canvas id="canvas-video-enc-preview" class="video-element" style="display: none;"></canvas>
+                  <div class="no-image-placeholder" id="ph-video-enc-preview">
+                    <i class="fa-solid fa-eye"></i>
+                    <p>Illustrative preview of current frame</p>
+                    <span class="sub-hint">Updates immediately with your region &amp; stage settings using a demo key</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 3. BOTTOM: ENCRYPTED VIDEO RESULT -->
+              <div class="video-card video-card-large">
+                <div class="video-card-header">
+                  <span class="video-tag enc"><i class="fa-solid fa-shield-halved"></i> 3. Encrypted Video Result (.kxv)</span>
+                  <div class="video-header-tools">
+                    <span class="video-time-tag" id="video-enc-result-time">Frame 0 / 0</span>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-enc-fs-res" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                  </div>
+                </div>
+                <div class="video-display-area video-display-large">
                   <canvas id="canvas-video-enc-result-frame" class="video-element" style="display: none;"></canvas>
-                  <video id="video-enc-result-player" controls loop playsinline class="video-element"
-                    style="display: none;"></video>
                   <div class="no-image-placeholder" id="ph-video-enc-result">
                     <i class="fa-solid fa-lock"></i>
-                    <p>Encrypted .kxv stream will appear here</p>
-                    <span class="sub-hint">Background stays clear • Only detected faces are MSB-encrypted</span>
+                    <p>Encrypted video result will appear here</p>
+                    <span class="sub-hint">Non-selected regions remain untouched • Selected regions are 3-stage encrypted</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Interactive Frame Scrubber & AI Face Review Bar -->
-            <div class="video-scrubber-box margin-top" id="video-enc-scrubber-box" style="display: none;">
-              <div class="scrubber-header">
-                <span id="video-enc-scrubber-label"><b>Frame 1 / 1</b> (0 ms) • Faces in frame: 0</span>
-                <label class="checkbox-inline" style="font-size: 12px;">
-                  <input type="checkbox" id="chk-video-show-ai-overlay" checked>
-                  <span>Show AI Face Outlines &amp; Tracking IDs</span>
-                </label>
-              </div>
-              <input type="range" id="video-enc-frame-slider" min="0" max="0" value="0" class="slider">
+            <!-- .kxv Container Summary & Export Box -->
+            <div class="msbx-meta-card margin-top" id="video-enc-kxv-summary" style="display: none;">
+              <div id="video-enc-kxv-summary-text"></div>
             </div>
 
-            <!-- Live Stream Thumbnail Canvas (hidden helper) -->
-            <div class="video-live-frame-box margin-top" id="video-enc-live-box" style="display: none;">
-              <div class="live-frame-header">
-                <span><i class="fa-solid fa-bolt" style="color: #f59e0b;"></i> Live Frame Buffer:</span>
-                <span class="live-frame-badge" id="live-frame-enc-badge">Frame 0</span>
-              </div>
-              <div class="live-canvas-wrapper">
-                <canvas id="canvas-video-enc-thumb"></canvas>
-              </div>
-            </div>
-
-            <!-- Synchronized Playback Control Bar -->
-            <div class="sync-play-bar margin-top">
-              <button id="btn-sync-play-enc" class="btn btn-outline btn-sm" disabled>
-                <i class="fa-solid fa-play"></i> Play Synchronized Preview
-              </button>
-              <button id="btn-sync-pause-enc" class="btn btn-outline btn-sm" disabled>
-                <i class="fa-solid fa-pause"></i> Pause
-              </button>
-              <button id="btn-sync-reset-enc" class="btn btn-outline btn-sm" disabled>
-                <i class="fa-solid fa-rotate-left"></i> First Frame (0:00)
-              </button>
-            </div>
-
-            <!-- Performance & Cryptographic Metrics -->
-            <div class="metrics-bar margin-top" id="video-enc-metrics-bar" style="display: none;">
-              <div class="metric-item">
-                <span class="m-label">Encrypted Frames</span>
-                <span class="m-value" id="val-video-enc-frames">0</span>
-              </div>
-              <div class="metric-item">
-                <span class="m-label">Avg Frame Enc Time</span>
-                <span class="m-value" id="val-video-enc-speed">0 ms</span>
-              </div>
-              <div class="metric-item">
-                <span class="m-label">Scramble MSE</span>
-                <span class="m-value" id="val-video-enc-mse">0.00</span>
-              </div>
-              <div class="metric-item">
-                <span class="m-label">Noise PSNR</span>
-                <span class="m-value" id="val-video-enc-psnr">0.0 dB</span>
-              </div>
-            </div>
-
-            <!-- .kxv Container & AI Performance Summary Card -->
-            <div class="msbx-meta-card margin-top" id="video-enc-kxv-summary" style="display: none;"></div>
-
-            <!-- Video Export & Download -->
             <div class="export-box margin-top">
-              <h3><i class="fa-solid fa-file-shield"></i> Primary Output — Self-Describing Encrypted Video (.kxv):</h3>
-              <p class="export-subtext">
-                Packages lossless PNG-encoded encrypted frames, exact RLE+DEFLATE face masks, frame timestamps, salt,
-                and SHA-256 verification tags into a single <b>encrypted_video.kxv</b> file for 0-different-pixel
-                recovery.
-              </p>
+              <h3><i class="fa-solid fa-file-shield"></i> Validate &amp; Download Self-Describing Encrypted MKV (FFV1 Lossless):</h3>
               <div class="action-row">
                 <button id="btn-download-video-kxv" class="btn btn-success btn-block" disabled>
-                  <i class="fa-solid fa-download"></i> Download Encrypted Video (encrypted_video.kxv)
+                  <i class="fa-solid fa-download"></i> Download Encrypted Video (KXBIT_Encrypted.mkv — FFV1 v3 Lossless)
+                </button>
+              </div>
+              <div class="action-row" style="margin-top: 8px; flex-wrap: wrap;">
+                <button id="btn-goto-decrypt" class="btn btn-outline btn-sm" style="display: none;">
+                  <i class="fa-solid fa-unlock-keyhole"></i> Send to Video Decryption
+                </button>
+                <button id="btn-goto-mkv-explorer" class="btn btn-outline btn-sm" style="display: none;">
+                  <i class="fa-solid fa-file-code"></i> Inspect in MKV Binary Explorer
+                </button>
+                <button id="btn-goto-video-explorer" class="btn btn-outline btn-sm" style="display: none;">
+                  <i class="fa-solid fa-magnifying-glass-chart"></i> Inspect in Video Frame Explorer
                 </button>
               </div>
               <details class="secondary-export-details">
-                <summary><i class="fa-solid fa-film"></i> Optional Playable Preview Export (.webm — lossy preview only)
-                </summary>
+                <summary><i class="fa-solid fa-film"></i> Optional Playback Video Copy (.webm — Lossy Browser Preview Only)</summary>
                 <div class="export-row" style="margin-top: 10px;">
                   <button id="btn-download-video-enc" class="btn btn-outline btn-sm btn-block" disabled>
-                    <i class="fa-solid fa-file-video"></i> Download Visual Preview (.webm — Not for Lossless Decryption)
+                    <i class="fa-solid fa-file-video"></i> Download Playable Preview (.webm — Not for Exact Lossless Decryption)
                   </button>
                 </div>
               </details>
             </div>
-
           </div>
         </div>
       </section>
 
-      <!-- ================= TAB 4: DECRYPT VIDEO (.KXV LOSSLESS RESTORATION & VERIFICATION) ================= -->
+      <!-- ================= TAB 4: VIDEO DECRYPTION / RESTORE (MKV FFV1 & LEGACY .KXV) ================= -->
       <section id="video-dec-tab" class="tab-pane">
         <div class="grid-2col">
           <!-- Video Decryption Control Panel -->
           <div class="panel glass">
-            <h2 class="panel-title"><i class="fa-solid fa-unlock-keyhole"></i> Video Decryption Controls (.kxv)</h2>
+            <h2 class="panel-title"><i class="fa-solid fa-unlock-keyhole"></i> Video Decryption &amp; Restore (.mkv / .kxv)</h2>
 
-            <!-- Video Upload Drop Zone -->
             <div class="drop-zone" id="video-dec-drop-zone">
-              <input type="file" id="video-dec-file-input" accept=".kxv,application/octet-stream,video/*,.webm,.mp4"
-                class="file-input">
+              <input type="file" id="video-dec-file-input" accept=".mkv,.kxv,video/x-matroska,application/octet-stream" class="file-input">
               <i class="fa-solid fa-file-shield drop-icon" id="video-dec-drop-icon"></i>
-              <p class="drop-text" id="video-dec-drop-text">Drag &amp; drop <b>encrypted_video.kxv</b> here or
-                <span>Browse</span>
-              </p>
-              <p class="drop-subtext">Reads embedded .kxv metadata, exact stored face masks &amp; lossless frames
-                automatically</p>
-              <div style="margin-top: 14px;">
+              <p class="drop-text" id="video-dec-drop-text">Drag &amp; drop <b>KXBIT_Encrypted.mkv</b> (or legacy <b>.kxv</b>) here or <span>Browse</span></p>
+              <p class="drop-subtext">Automatically reads <code>kxbit_metadata.bin</code> attachment, stage order, stored masks, timestamps &amp; preserved audio</p>
+              <div style="margin-top: 12px;">
                 <span class="btn btn-outline btn-sm" style="background: var(--bg-card); box-shadow: var(--shadow-sm);">
-                  <i class="fa-solid fa-folder-open"></i> Choose Encrypted .kxv File
+                  <i class="fa-solid fa-folder-open"></i> Choose Encrypted .mkv / .kxv File
                 </span>
               </div>
             </div>
 
-            <!-- Inline Error Banner for Video Decryption (No Popup Alerts) -->
+            <!-- Inline Error Banner -->
             <div class="dec-error-banner" id="video-dec-error-banner" style="display: none;">
               <i class="fa-solid fa-triangle-exclamation"></i>
               <div class="dec-error-content">
-                <strong id="video-dec-error-title">Decryption Error</strong>
-                <p id="video-dec-error-msg">Incorrect password/key image or invalid .kxv container.</p>
+                <strong>Decryption Error</strong>
+                <p id="video-dec-error-text"></p>
               </div>
             </div>
 
-            <!-- Video File Metadata Chip -->
-            <div class="video-meta-chip margin-top" id="video-dec-meta-chip" style="display: none;">
-              <div class="meta-item"><i class="fa-solid fa-file-video"></i> <span
-                  id="meta-video-dec-name">encrypted_video.kxv</span></div>
-              <div class="meta-item"><i class="fa-solid fa-clock"></i> <span id="meta-video-dec-duration">0.0s</span>
-              </div>
-              <div class="meta-item"><i class="fa-solid fa-expand"></i> <span id="meta-video-dec-res">0 × 0</span></div>
-              <div class="meta-item"><i class="fa-solid fa-layer-group"></i> <span id="meta-video-dec-frames">0
-                  frames</span></div>
+            <!-- Embedded .kxv Container Metadata Summary -->
+            <div class="video-meta-grid margin-top" id="video-dec-kxv-meta" style="display: none;">
+              <div class="vmeta-cell"><span class="vmeta-lbl">File</span><span class="vmeta-val" id="meta-video-dec-name">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Container</span><span class="vmeta-val" id="meta-video-dec-ver">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Resolution / FPS</span><span class="vmeta-val" id="meta-video-dec-res">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Frames</span><span class="vmeta-val" id="meta-video-dec-frames">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Region Scope</span><span class="vmeta-val" id="meta-video-dec-scope">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Stage Order</span><span class="vmeta-val" id="meta-video-dec-order">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Stage Config</span><span class="vmeta-val" id="meta-video-dec-k">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Key Type</span><span class="vmeta-val" id="meta-video-dec-keytype">—</span></div>
+              <div class="vmeta-cell"><span class="vmeta-lbl">Audio</span><span class="vmeta-val" id="meta-video-dec-audio">—</span></div>
             </div>
 
-            <!-- Embedded .kxv Container Metadata Inspector Card -->
-            <div class="msbx-meta-card margin-top" id="video-dec-kxv-meta" style="display: none;"></div>
-
-            <!-- Auto-Detected Scope & Key Type Banner -->
-            <div class="dec-scope-info" id="video-dec-scope-info" style="display: none;">
+            <div class="dec-scope-info margin-top" id="video-dec-scope-info" style="display: none;">
               <i class="fa-solid fa-wand-magic-sparkles"></i>
-              <span id="video-dec-scope-info-text">Exact per-frame face masks and key type loaded from .kxv
-                container.</span>
+              <span id="video-dec-scope-text"></span>
             </div>
 
-            <!-- Decryption Key Source (Both Password and Key Image Available) -->
+            <!-- Decryption Key Selector -->
             <div class="form-group margin-top">
               <label><i class="fa-solid fa-key"></i> Video Decryption Key:</label>
+              <div class="key-selector-grid" id="video-dec-key-selector">
+                <button type="button" class="key-selector-card active" data-key-type="password">
+                  <div class="key-card-radio"><i class="fa-solid fa-circle-dot"></i></div>
+                  <div class="key-card-icon"><i class="fa-solid fa-keyboard"></i></div>
+                  <div class="key-card-info"><span class="key-card-title">Text Password</span><span class="key-card-sub">Matching password</span></div>
+                </button>
+                <button type="button" class="key-selector-card" data-key-type="image">
+                  <div class="key-card-radio"><i class="fa-regular fa-circle"></i></div>
+                  <div class="key-card-icon"><i class="fa-solid fa-image"></i></div>
+                  <div class="key-card-info"><span class="key-card-title">Key Image</span><span class="key-card-sub">Matching image file</span></div>
+                </button>
+              </div>
 
-              <!-- Option A: Text Password -->
-              <div id="video-dec-text-key-box" class="key-source-pane">
-                <div class="key-prompt-banner">
-                  <i class="fa-solid fa-pen-to-square"></i>
-                  <span><b>Password:</b> Enter the password used during video encryption</span>
-                </div>
+              <div id="video-dec-pwd-group">
                 <div class="input-with-icon">
                   <i class="fa-solid fa-lock icon-left"></i>
-                  <input type="password" id="video-dec-password" placeholder="Enter matching password..."
+                  <input type="password" id="video-dec-password" placeholder="Enter matching decryption password..."
                     class="form-input" autocomplete="off">
-                  <button type="button" class="btn-toggle-pwd" id="toggle-video-dec-pwd"><i
-                      class="fa-solid fa-eye"></i></button>
+                  <button type="button" class="btn-toggle-pwd" id="toggle-video-dec-pwd"><i class="fa-solid fa-eye"></i></button>
                 </div>
               </div>
 
-              <div class="dec-or-divider"><span>OR</span></div>
-
-              <!-- Option B: Image as Key -->
-              <div id="video-dec-img-key-box" class="key-source-pane">
-                <div class="key-prompt-banner">
-                  <i class="fa-solid fa-image"></i>
-                  <span><b>Key image:</b> Upload the image used as the video encryption key</span>
-                </div>
-                <div class="key-image-upload-box" id="video-dec-key-image-dropzone">
+              <div id="video-dec-imgkey-group" style="display: none; margin-top: 8px;">
+                <div class="key-image-upload-box" id="video-dec-key-drop-zone">
                   <input type="file" id="video-dec-key-image-input" accept="image/*" style="display: none;">
-                  <div class="key-img-prompt" id="video-dec-key-img-prompt">
-                    <i class="fa-solid fa-cloud-arrow-up drop-icon"
-                      style="font-size: 24px; color: var(--accent-emerald); margin-bottom: 4px;"></i>
-                    <p style="font-size: 13px; font-weight: 600; color: var(--text-main);">Click or Drag &amp; Drop
-                      Matching Key Image</p>
-                    <p style="font-size: 11px; color: var(--text-muted);">Upload the identical key image used during
-                      video encryption</p>
-                  </div>
-                  <div class="key-img-card" id="video-dec-key-img-card" style="display: none;">
-                    <img id="video-dec-key-img-thumb" src="" alt="Key Thumbnail" class="key-img-thumb">
-                    <div class="key-img-info">
-                      <div class="key-img-name" id="video-dec-key-img-name">key.png</div>
-                      <div class="key-img-meta" id="video-dec-key-img-meta">0 KB</div>
-                      <div class="key-img-hash" id="video-dec-key-img-hash"><i class="fa-solid fa-fingerprint"></i>
-                        SHA-256: <span>...</span></div>
-                    </div>
-                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-remove-key-img"><i
-                        class="fa-solid fa-xmark"></i></button>
+                  <div class="key-img-prompt" id="video-dec-key-drop-text">
+                    <i class="fa-solid fa-cloud-arrow-up drop-icon" style="font-size: 22px; margin-bottom: 4px;"></i>
+                    <p style="font-size: 13px; font-weight: 600;">Click or Drop Matching Key Image</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Processing Progress Box -->
+            <!-- Progress Box -->
             <div class="video-progress-box margin-top" id="video-dec-progress-box" style="display: none;">
               <div class="progress-header">
-                <span class="progress-title" id="video-dec-progress-status"><i
-                    class="fa-solid fa-circle-notch fa-spin"></i> Decrypting frames...</span>
+                <span class="progress-title" id="video-dec-progress-status"><i class="fa-solid fa-circle-notch fa-spin"></i> Decrypting frames...</span>
                 <span class="progress-pct" id="video-dec-progress-pct">0%</span>
               </div>
               <div class="progress-track">
@@ -2334,10 +2452,9 @@
               </div>
             </div>
 
-            <!-- Action Buttons -->
             <div class="action-row margin-top">
               <button id="btn-process-video-dec" class="btn btn-primary btn-block" disabled>
-                <i class="fa-solid fa-unlock"></i> Verify &amp; Restore Original Video Frames
+                <i class="fa-solid fa-unlock"></i> Verify Auth Tag &amp; Restore Video
               </button>
               <button id="btn-cancel-video-dec" class="btn btn-outline" style="display: none;">
                 <i class="fa-solid fa-stop"></i> Cancel
@@ -2345,23 +2462,22 @@
             </div>
           </div>
 
-          <!-- Video Players & Results Panel -->
+          <!-- RIGHT PANEL: VERTICAL ENCRYPTED INPUT ↓ RESTORED VIDEO + OPTIONAL COMPARISON -->
           <div class="panel glass">
-            <h2 class="panel-title"><i class="fa-solid fa-circle-play"></i> Restored Video Playback &amp;
-              Zero-Difference Verification</h2>
+            <h2 class="panel-title"><i class="fa-solid fa-circle-play"></i> Restored Video Playback</h2>
 
-            <!-- Side by side video player preview -->
-            <div class="video-players-grid">
-              <!-- Left: Encrypted Input Video Box -->
-              <div class="video-card">
+            <div class="video-vertical-stack">
+              <!-- Top: Encrypted Input -->
+              <div class="video-card video-card-large">
                 <div class="video-card-header">
-                  <span class="video-tag enc"><i class="fa-solid fa-shield-halved"></i> Encrypted .kxv Input</span>
-                  <span class="video-time-tag" id="video-dec-orig-time">0:00</span>
+                  <span class="video-tag enc"><i class="fa-solid fa-shield-halved"></i> 1. Encrypted Input Video (.kxv)</span>
+                  <div class="video-header-tools">
+                    <span class="video-time-tag" id="video-dec-orig-time">Frame 0 / 0</span>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-fs-orig" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                  </div>
                 </div>
-                <div class="video-display-area">
+                <div class="video-display-area video-display-large">
                   <canvas id="canvas-video-dec-orig-frame" class="video-element" style="display: none;"></canvas>
-                  <video id="video-dec-orig-player" controls loop playsinline class="video-element"
-                    style="display: none;"></video>
                   <div class="no-image-placeholder" id="ph-video-dec-orig">
                     <i class="fa-solid fa-file-video"></i>
                     <p>No encrypted .kxv file loaded</p>
@@ -2370,101 +2486,309 @@
                 </div>
               </div>
 
-              <!-- Right: Restored Video Box -->
-              <div class="video-card">
+              <!-- Bottom: Restored Video -->
+              <div class="video-card video-card-large">
                 <div class="video-card-header">
-                  <span class="video-tag restored"><i class="fa-solid fa-circle-check"></i> Verified Restored
-                    Frames</span>
-                  <span class="video-time-tag" id="video-dec-result-time">0:00</span>
+                  <span class="video-tag restored"><i class="fa-solid fa-circle-check"></i> 2. Restored Video</span>
+                  <div class="video-header-tools">
+                    <span class="video-time-tag" id="video-dec-result-time">Frame 0 / 0</span>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-fs-res" title="Fullscreen"><i class="fa-solid fa-expand"></i></button>
+                  </div>
                 </div>
-                <div class="video-display-area">
+                <div class="video-display-area video-display-large">
                   <canvas id="canvas-video-dec-result-frame" class="video-element" style="display: none;"></canvas>
-                  <video id="video-dec-result-player" controls loop playsinline class="video-element"
-                    style="display: none;"></video>
                   <div class="no-image-placeholder" id="ph-video-dec-result">
                     <i class="fa-solid fa-unlock"></i>
-                    <p>Restored video frames will appear here</p>
-                    <span class="sub-hint">Verified with SHA-256 tag (0 different pixels)</span>
+                    <p>Restored video will appear here</p>
+                    <span class="sub-hint">Reverses exact stage order automatically without rerunning AI</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Interactive Frame Scrubber for Decrypted Frames -->
+            <!-- Synchronized Playback & Frame Scrubber -->
             <div class="video-scrubber-box margin-top" id="video-dec-scrubber-box" style="display: none;">
-              <div class="scrubber-header">
-                <span id="video-dec-scrubber-label"><b>Frame 1 / 1</b> (0 ms)</span>
-                <label class="checkbox-inline" style="font-size: 12px;">
+              <div class="scrubber-controls-row">
+                <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-prev"><i class="fa-solid fa-backward-step"></i></button>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-sync-play-dec" disabled><i class="fa-solid fa-play"></i> Play</button>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-sync-pause-dec" disabled><i class="fa-solid fa-pause"></i> Pause</button>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-next"><i class="fa-solid fa-forward-step"></i></button>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-sync-reset-dec" disabled><i class="fa-solid fa-rotate-left"></i> 0:00</button>
+                <label class="checkbox-inline" style="font-size: 12px; margin-left: auto;">
                   <input type="checkbox" id="chk-video-dec-show-mask">
-                  <span>Show Stored Face Mask Outline</span>
+                  <span>Show Stored Mask Outline</span>
                 </label>
               </div>
               <input type="range" id="video-dec-frame-slider" min="0" max="0" value="0" class="slider">
-            </div>
-
-            <!-- Synchronized Playback Control Bar -->
-            <div class="sync-play-bar margin-top">
-              <button id="btn-sync-play-dec" class="btn btn-outline btn-sm" disabled>
-                <i class="fa-solid fa-play"></i> Play Synchronized Preview
-              </button>
-              <button id="btn-sync-pause-dec" class="btn btn-outline btn-sm" disabled>
-                <i class="fa-solid fa-pause"></i> Pause
-              </button>
-              <button id="btn-sync-reset-dec" class="btn btn-outline btn-sm" disabled>
-                <i class="fa-solid fa-rotate-left"></i> First Frame (0:00)
-              </button>
-            </div>
-
-            <!-- Performance & Cryptographic Metrics -->
-            <div class="metrics-bar margin-top" id="video-dec-metrics-bar" style="display: none;">
-              <div class="metric-item">
-                <span class="m-label">Different Pixels</span>
-                <span class="m-value" id="val-video-dec-diff" style="color: var(--accent-emerald);">0</span>
-              </div>
-              <div class="metric-item">
-                <span class="m-label">Restored MSE</span>
-                <span class="m-value" id="val-video-dec-mse">0.0000</span>
-              </div>
-              <div class="metric-item">
-                <span class="m-label">Restored PSNR</span>
-                <span class="m-value" id="val-video-dec-psnr">∞ dB</span>
-              </div>
-              <div class="metric-item">
-                <span class="m-label">Avg Frame Dec Time</span>
-                <span class="m-value" id="val-video-dec-speed">0 ms</span>
+              <div class="scrubber-header" style="margin-top: 4px;">
+                <span id="video-dec-scrubber-label">Frame 1 / 1 (0.00s)</span>
+                <audio id="video-dec-audio-player" controls style="display: none; height: 28px;"></audio>
               </div>
             </div>
 
-            <!-- Fidelity Verification Card -->
+            <!-- Clean Restoration Status Card (No automatic MSE/PSNR/Bit metrics shown) -->
             <div class="fidelity-card margin-top" id="video-dec-fidelity-card" style="display: none;">
               <div class="fidelity-icon"><i class="fa-solid fa-circle-check"></i></div>
               <div class="fidelity-text">
-                <h4 id="video-dec-fidelity-title">Lossless Video Recovery Verified • 0 Different Pixels</h4>
-                <p id="video-dec-fidelity-desc">All frames verified against embedded SHA-256 authentication tag using
-                  exact stored face masks without re-running AI detection.</p>
+                <h4 id="video-dec-fidelity-title">Video Restored &amp; Authenticated</h4>
+                <p id="video-dec-fidelity-desc">Keyed authentication verified and all frames restored using exact stored masks and stage configuration.</p>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-open-explorer" style="margin-top: 6px;">
+                  <i class="fa-solid fa-magnifying-glass-chart"></i> Inspect Frames in Video Frame Explorer
+                </button>
               </div>
             </div>
 
-            <!-- Video Export & Download -->
+            <!-- Collapsible Optional Comparison: Compare Restored Video with Original -->
+            <details class="dec-compare-details margin-top" id="video-dec-compare-details" style="display: none;">
+              <summary><i class="fa-solid fa-scale-balanced"></i> Compare Restored Video with Original (Optional Verification)</summary>
+              <div class="dec-compare-body">
+                <p class="export-subtext">
+                  Compare the restored frames against the normalized original frames used during encryption, or upload the original video file to re-normalize at the recorded resolution/FPS and compare.
+                </p>
+                <div class="action-row" style="margin-bottom: 10px;">
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-video-cmp-session" style="display: none;">
+                    <i class="fa-solid fa-bolt"></i> Compare Against Normalized Session Reference
+                  </button>
+                  <label class="btn btn-outline btn-sm" for="video-dec-compare-file" style="cursor: pointer; margin: 0;">
+                    <i class="fa-solid fa-upload"></i> Upload Original Video to Compare
+                  </label>
+                  <input type="file" id="video-dec-compare-file" accept="video/*,.mp4,.webm" style="display: none;">
+                </div>
+                <div id="video-dec-compare-note" class="video-info-notice" style="display: none; margin-bottom: 10px;"></div>
+                <div id="video-dec-compare-results" style="display: none;">
+                  <div id="vcmp-status-banner" class="vcmp-status-banner exact">
+                    <i class="fa-solid fa-circle-check"></i>
+                    <span id="vcmp-status-text">Exact Match — All restored frames match the reference video bit-for-bit.</span>
+                  </div>
+                  <div class="vcmp-metrics-grid">
+                    <div class="vcmp-metric-card">
+                      <div class="vcmp-m-top"><i class="fa-solid fa-wave-square"></i><span>Overall MSE</span></div>
+                      <div class="vcmp-m-val" id="val-vcmp-mse">0</div>
+                      <div class="vcmp-m-sub">Mean Squared Error (0 = lossless)</div>
+                    </div>
+                    <div class="vcmp-metric-card">
+                      <div class="vcmp-m-top"><i class="fa-solid fa-signal"></i><span>Overall PSNR</span></div>
+                      <div class="vcmp-m-val" id="val-vcmp-psnr">∞ dB</div>
+                      <div class="vcmp-m-sub">Peak Signal-to-Noise Ratio</div>
+                    </div>
+                    <div class="vcmp-metric-card">
+                      <div class="vcmp-m-top"><i class="fa-solid fa-microchip"></i><span>Differing Bits</span></div>
+                      <div class="vcmp-m-val" id="val-vcmp-bits">0</div>
+                      <div class="vcmp-m-sub" id="sub-vcmp-bits">out of 0 total bits</div>
+                    </div>
+                    <div class="vcmp-metric-card">
+                      <div class="vcmp-m-top"><i class="fa-solid fa-border-all"></i><span>Differing Pixels</span></div>
+                      <div class="vcmp-m-val" id="val-vcmp-pixels">0</div>
+                      <div class="vcmp-m-sub" id="sub-vcmp-pixels">out of 0 total pixels</div>
+                    </div>
+                    <div class="vcmp-metric-card">
+                      <div class="vcmp-m-top"><i class="fa-solid fa-bullseye"></i><span>Matching Accuracy</span></div>
+                      <div class="vcmp-m-val" id="val-vcmp-pct">100%</div>
+                      <div class="vcmp-m-sub">Exact pixel match rate</div>
+                    </div>
+                    <div class="vcmp-metric-card">
+                      <div class="vcmp-m-top"><i class="fa-solid fa-film"></i><span>Matching Frames</span></div>
+                      <div class="vcmp-m-val" id="val-vcmp-frames">0 / 0</div>
+                      <div class="vcmp-m-sub" id="sub-vcmp-frames">0 differing frames</div>
+                    </div>
+                  </div>
+                  <div class="vcmp-per-frame-card margin-top">
+                    <div class="vcmp-pf-header">
+                      <label for="vcmp-frame-select"><i class="fa-solid fa-magnifying-glass"></i> Per-Frame Inspector:</label>
+                      <select id="vcmp-frame-select" class="form-select" style="max-width: 320px;"></select>
+                    </div>
+                    <div id="vcmp-frame-detail" class="vcmp-pf-detail"></div>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <!-- Restored Download Options -->
             <div class="export-box margin-top">
-              <h3><i class="fa-solid fa-cloud-arrow-down"></i> Export Verified Restored Output:</h3>
+              <h3><i class="fa-solid fa-cloud-arrow-down"></i> Download Restored Video:</h3>
               <div class="action-row">
-                <button id="btn-download-video-dec-png" class="btn btn-success btn-block" disabled>
-                  <i class="fa-solid fa-images"></i> Download Current Verified Frame (Lossless PNG — 0 Diff Pixels)
+                <button id="btn-download-video-dec-mkv" class="btn btn-success btn-block" disabled>
+                  <i class="fa-solid fa-file-video"></i> Download Lossless Restored MKV (KXBIT_Restored.mkv — FFV1 v3 + Audio)
+                </button>
+              </div>
+              <div class="action-row" style="margin-top: 8px;">
+                <button id="btn-download-video-dec-png" class="btn btn-outline btn-block" disabled>
+                  <i class="fa-solid fa-image"></i> Download Current Frame (Lossless PNG)
                 </button>
               </div>
               <div class="action-row" style="margin-top: 8px;">
                 <button id="btn-download-video-dec" class="btn btn-outline btn-block" disabled>
-                  <i class="fa-solid fa-film"></i> Export Playable Restored Video (.webm — Optional Browser Video)
+                  <i class="fa-solid fa-film"></i> Download Standard Playback Video (.webm — Lossy Playback Copy)
                 </button>
               </div>
-              <p class="export-hint" style="margin-top: 8px; font-size: 11.5px; color: var(--text-muted);">
-                <i class="fa-solid fa-circle-check" style="color: var(--accent-emerald);"></i> Lossless PNG frame
-                recovery guarantees <b>0 different pixels (MSE = 0, PSNR = ∞)</b>. Optional WebM export is provided for
-                standard media player convenience.
+              <p class="export-hint" style="margin-top: 6px; font-size: 11.5px; color: var(--text-muted);">
+                Lossless FFV1 MKV &amp; PNG frames match the canonical normalized reference frames bit-for-bit (0 diff). Standard <code>.webm</code> export is a lossy playback copy.
               </p>
             </div>
+          </div>
+        </div>
+      </section>
 
+      <!-- ================= TAB 5B: READ-ONLY MKV BINARY EXPLORER ================= -->
+      <section id="mkv-explorer-tab" class="tab-pane">
+        <div class="panel glass">
+          <div class="pex-top-header">
+            <div>
+              <h2 class="panel-title">
+                <i class="fa-solid fa-file-code"></i> MKV Binary Explorer (Matroska EBML &amp; FFV1 Inspector)
+                <span class="badge-fyp" style="margin-left: 8px; font-size: 11px;">Read-Only Analysis Tool</span>
+              </h2>
+              <p class="section-intro">
+                Upload any Matroska (<code>.mkv</code>) video or KXBIT self-describing FFV1 MKV file to inspect EBML elements (Header, Segment, SeekHead, Info, Tracks, Clusters, Cues, Tags, Attachments), view Hex/Binary bytes, analyze file space utilization, and decode every field of the embedded <code>kxbit_metadata.bin</code> attachment.
+              </p>
+            </div>
+            <div class="pex-quick-actions">
+              <label class="btn btn-primary btn-sm" for="mkvexp-file-input" style="cursor: pointer; margin: 0;">
+                <i class="fa-solid fa-upload"></i> Upload .mkv File
+              </label>
+              <input type="file" id="mkvexp-file-input" accept=".mkv,video/x-matroska" style="display: none;">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-mkvexp-load-active">
+                <i class="fa-solid fa-bolt"></i> Load Active Encrypted MKV
+              </button>
+            </div>
+          </div>
+
+          <div class="dec-error-banner" id="mkvexp-error-banner" style="display: none;">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <div class="dec-error-content"><strong>MKV Explorer Notice</strong><p id="mkvexp-error-text"></p></div>
+          </div>
+
+          <div id="mkvexp-workspace" style="display: none; margin-top: 14px;">
+            <!-- Container & Codec Summary -->
+            <div class="video-meta-grid" id="mkvexp-summary-grid"></div>
+
+            <!-- File Space Utilization -->
+            <div class="video-card margin-top" style="padding: 14px;">
+              <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-chart-pie"></i> File Space Utilization</h3>
+              <div id="mkvexp-space-bar" style="display:flex;height:18px;border-radius:8px;overflow:hidden;background:var(--bg-subtle);margin-bottom:10px;"></div>
+              <div class="video-meta-grid" id="mkvexp-space-grid"></div>
+            </div>
+
+            <div class="grid-2col margin-top">
+              <!-- Left: EBML Element Structure Table -->
+              <div class="video-card" style="padding: 14px;">
+                <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-sitemap"></i> Matroska EBML Element Tree (Click any element to inspect Hex &amp; Binary)</h3>
+                <div style="max-height: 400px; overflow-y: auto;">
+                  <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                    <thead>
+                      <tr style="text-align:left;border-bottom:1px solid var(--border-light);">
+                        <th style="padding:6px;">Element</th>
+                        <th style="padding:6px;">ID</th>
+                        <th style="padding:6px;">Offset</th>
+                        <th style="padding:6px;">Size</th>
+                        <th style="padding:6px;">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mkvexp-elements-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Right: Hex/Binary Inspector & Structured KXBIT Metadata Viewer -->
+              <div style="display:flex;flex-direction:column;gap:14px;">
+                <div class="video-card" style="padding: 14px;">
+                  <h3 style="margin-bottom: 6px;"><i class="fa-solid fa-terminal"></i> Selected Element Hex &amp; Binary Bytes</h3>
+                  <div id="mkvexp-selected-info" style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Click an EBML element on the left to inspect its raw bytes.</div>
+                  <pre id="mkvexp-hex-view" style="font-family:'JetBrains Mono',monospace;font-size:11px;background:var(--bg-subtle);padding:10px;border-radius:6px;overflow-x:auto;max-height:170px;margin:0 0 8px 0;"></pre>
+                  <pre id="mkvexp-bin-view" style="font-family:'JetBrains Mono',monospace;font-size:10.5px;background:var(--bg-subtle);padding:8px;border-radius:6px;overflow-x:auto;max-height:90px;margin:0;white-space:pre-wrap;word-break:break-all;"></pre>
+                </div>
+
+                <div class="video-card" style="padding: 14px;">
+                  <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-shield-halved"></i> Structured KXBIT Metadata Attachment (<code>kxbit_metadata.bin</code>)</h3>
+                  <div id="mkvexp-kxbit-meta" style="font-size:12px;line-height:1.6;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: READ-ONLY VIDEO FRAME EXPLORER ================= -->
+      <section id="video-explorer-tab" class="tab-pane">
+        <div class="panel glass">
+          <div class="pex-top-header">
+            <div>
+              <h2 class="panel-title">
+                <i class="fa-solid fa-magnifying-glass-chart"></i> Video Frame Explorer
+                <span class="badge-fyp" style="margin-left: 8px; font-size: 11px;">Read-Only Inspection Tool</span>
+              </h2>
+              <p class="section-intro">
+                Inspect any <code>.kxv</code> encrypted video container or active session video frame-by-frame: view Original, Encrypted, or Restored frames, toggle ROI masks, inspect pixel RGB / 8-bit Binary / Hex values, and audit container metadata &amp; integrity status.
+              </p>
+            </div>
+            <div class="pex-quick-actions">
+              <label class="btn btn-primary btn-sm" for="vexp-file-input" style="cursor: pointer; margin: 0;">
+                <i class="fa-solid fa-upload"></i> Upload .kxv Container
+              </label>
+              <input type="file" id="vexp-file-input" accept=".kxv,application/octet-stream" style="display: none;">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-vexp-load-session">
+                <i class="fa-solid fa-bolt"></i> Load Active Session Video
+              </button>
+            </div>
+          </div>
+
+          <div class="dec-error-banner" id="vexp-error-banner" style="display: none;">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <div class="dec-error-content"><strong>Inspector Notice</strong><p id="vexp-error-text"></p></div>
+          </div>
+
+          <div id="vexp-workspace" style="display: none;">
+            <div class="grid-2col" style="margin-top: 14px;">
+              <!-- Left: Frame Canvas & Pixel Click Inspector -->
+              <div class="video-card">
+                <div class="video-card-header">
+                  <span class="video-tag orig" id="vexp-frame-title">Frame 1 / 1 (0.00s)</span>
+                  <div class="video-header-tools">
+                    <select id="vexp-view-mode" class="form-select" style="padding: 3px 8px; font-size: 12px; width: auto;">
+                      <option value="encrypted">Encrypted Frame</option>
+                      <option value="original">Original Frame</option>
+                      <option value="restored">Restored Frame</option>
+                    </select>
+                    <label class="checkbox-inline" style="font-size: 12px;">
+                      <input type="checkbox" id="chk-vexp-mask" checked>
+                      <span>ROI Mask</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="video-display-area video-display-large">
+                  <canvas id="canvas-vexp-frame" class="video-element" style="cursor: crosshair;"></canvas>
+                </div>
+                <div class="video-scrubber-box">
+                  <div class="scrubber-controls-row">
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-vexp-prev"><i class="fa-solid fa-backward-step"></i> Prev</button>
+                    <button type="button" class="btn btn-xs btn-outline" id="btn-vexp-next">Next <i class="fa-solid fa-forward-step"></i></button>
+                    <span id="vexp-scrubber-info" style="font-size: 12px; margin-left: auto;">Frame 1 / 1</span>
+                  </div>
+                  <input type="range" id="vexp-frame-slider" min="0" max="0" value="0" class="slider">
+                </div>
+
+                <!-- Interactive Pixel Inspector -->
+                <div class="vexp-pixel-inspector margin-top" id="vexp-pixel-box">
+                  <div class="vexp-pixel-header">
+                    <span><i class="fa-solid fa-crosshairs"></i> <b>Pixel Inspector</b> (click any pixel on the frame)</span>
+                    <span class="vexp-swatch" id="vexp-pixel-swatch"></span>
+                  </div>
+                  <div class="vexp-pixel-grid" id="vexp-pixel-details">
+                    Click on the frame above to inspect pixel coordinates, RGB decimal, 8-bit binary, hex, and ROI mask status.
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right: Container Metadata, Stage Config & Storage Breakdown -->
+              <div class="video-card" style="padding: 16px;">
+                <h3 style="margin-bottom: 10px;"><i class="fa-solid fa-microchip"></i> Container Metadata &amp; Integrity Summary</h3>
+                <div class="video-meta-grid" id="vexp-meta-grid"></div>
+                <h3 style="margin: 14px 0 8px;"><i class="fa-solid fa-sliders"></i> Recorded Stage Configuration</h3>
+                <div class="vexp-stage-summary" id="vexp-stage-summary"></div>
+                <h3 style="margin: 14px 0 8px;"><i class="fa-solid fa-hard-drive"></i> Frame &amp; Mask Storage Sizes</h3>
+                <div class="video-meta-grid" id="vexp-storage-grid"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2743,76 +3067,25 @@
         </div>
       </section>
 
-      <!-- ================= TAB 6: FYP THEORY & METHODOLOGY ================= -->
-      <section id="methodology-tab" class="tab-pane">
-        <div class="panel glass">
-          <h2 class="panel-title"><i class="fa-solid fa-graduation-cap"></i> FYP Methodology & Mathematical Proof</h2>
-          <p class="section-intro">Comprehensive theoretical foundation, MSB bit manipulation formulas, and algorithmic
-            flowcharts for your FYP report.</p>
-
-          <div class="theory-grid margin-top">
-            <div class="theory-card">
-              <h3><i class="fa-solid fa-arrows-split-up-and-left"></i> 1. Stage 1: Pixel Permutation</h3>
-              <p>Spatially scrambles pixel coordinates using a <b>Fisher-Yates shuffle</b> seeded by the SHA-256
-                password PRNG:</p>
-              <div class="code-block">
-                For k = M-1 down to 1:<br>
-                &nbsp;&nbsp;j = PRNG.nextInt(k + 1)<br>
-                &nbsp;&nbsp;swap(Perm[k], Perm[j])
-              </div>
-              <p class="theory-sub">Destroys spatial auto-correlation and object boundaries.</p>
-            </div>
-
-            <div class="theory-card">
-              <h3><i class="fa-solid fa-palette"></i> 2. Stage 2: RGB Channel Permutation</h3>
-              <p>Permutes the color channel order [R, G, B] per pixel using 1 of 6 bijective group permutations:</p>
-              <div class="code-block">
-                PermId = PRNG.nextInt(6)<br>
-                [R', G', B'] = Permute([R, G, B], PermId)
-              </div>
-              <p class="theory-sub">Scrambles color chrominance and breaks channel inter-dependencies.</p>
-            </div>
-
-            <div class="theory-card">
-              <h3><i class="fa-solid fa-bolt"></i> 3. Stage 3: 2-MSB XOR Encryption</h3>
-              <p>Extracts top 2 MSB bits (b₇b₆) of every color byte and XORs with password-generated 2-bit key K₂ ∈
-                {0..3}:</p>
-              <div class="code-block">
-                b₇b₆' = b₇b₆ ⊕ K₂<br>
-                Byte' = (Byte & 0x3F) | (b₇b₆' &lt;&lt; 6)
-              </div>
-              <p class="theory-sub">Preserves lower 6 bits (b₅..b₀) while injecting strong pseudo-random visual noise.
-              </p>
-            </div>
-
-            <div class="theory-card">
-              <h3><i class="fa-solid fa-rotate-left"></i> 4. Proof of Exact Lossless Decryption</h3>
-              <p>Decryption executes the inverse operations in exact reverse order:</p>
-              <div class="formula-block">
-                Encrypted → Undo 2-MSB XOR → Undo RGB Perm → Undo Pixel Perm → Original Image (MSE = 0.00, PSNR = ∞ dB)
-              </div>
-              <p class="theory-sub">100% reversible, mathematically lossless recovery when provided the matching key.
-              </p>
-            </div>
-          </div>
-
-        </div>
-      </section>
-
     </main>
 
     <!-- Footer -->
     <footer class="app-footer">
-      <p>Final Year Project (FYP) - Image Security & Steganography Engine | Powered by HTML5 Canvas & Web Crypto API</p>
+      <p>Final Year Project (FYP) — KXBIT Selective Image &amp; Video Encryption Platform</p>
     </footer>
   </div>
 
   <!-- AI Human Segmentation: MediaPipe Tasks Vision (Selfie Multiclass Segmenter + Face Landmarker).
        Loaded on demand as an ES module from js/app.js, then refined with an edge-aware guided filter. -->
 
-  <!-- Core App Scripts -->
-  <script src="js/bit-engine.js?v=20261122_1"></script>
-  <script src="js/app.js?v=20261122_3"></script>
+  <!-- MVC Models (Crypto, Matroska EBML, FFV1 WASM Engine) -->
+  <script src="mvc/models/BitEngineModel.js?v=20261201_2"></script>
+  <script src="mvc/models/MkvEbmlModel.js?v=20261201_2"></script>
+  <script src="mvc/models/MkvFfv1Model.js?v=20261201_2"></script>
+  <!-- MVC Frontend Controllers (Image, Video, MKV Binary Explorer) -->
+  <script src="mvc/controllers/frontend/ImageController.js?v=20261201_5"></script>
+  <script src="mvc/controllers/frontend/VideoController.js?v=20261201_4"></script>
+  <script src="mvc/controllers/frontend/MkvExplorerController.js?v=20261201_4"></script>
 </body>
 
 </html>

@@ -41,7 +41,7 @@ class NodeImageData {
 }
 globalThis.ImageData = NodeImageData;
 
-const enginePath = path.resolve('js/bit-engine.js');
+const enginePath = path.resolve('mvc/models/BitEngineModel.js');
 const engineCode = fs.readFileSync(enginePath, 'utf8') + '\nglobalThis.BitEngine = BitEngine;\n';
 vm.runInThisContext(engineCode, { filename: enginePath });
 const BitEngine = globalThis.BitEngine;

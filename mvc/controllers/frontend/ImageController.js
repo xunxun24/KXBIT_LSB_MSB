@@ -1380,9 +1380,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const stageMetaInfo = {
-      1: { title: 'Stage 1 — Keyed Fisher–Yates Pixel Permutation', sub: 'Spatial pixel / block shuffling' },
-      2: { title: 'Stage 2 — RGB Channel Permutation', sub: 'Red, Green, Blue channel rearrangement' },
-      3: { title: 'Stage 3 — k-MSB XOR Encryption', sub: 'Top k Most Significant Bits keystream XOR' }
+      1: { title: 'Keyed Fisher–Yates Pixel Permutation', sub: 'Spatial pixel / block shuffling' },
+      2: { title: 'RGB Channel Permutation', sub: 'Red, Green, Blue channel rearrangement' },
+      3: { title: 'MSB XOR Encryption', sub: 'Top k Most Significant Bits keystream XOR' }
     };
 
     const permSubDesc = [
@@ -1415,7 +1415,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (stageOrderBadgeEl) {
         const activeOrder = order.filter(s => sEnabled[s]);
         stageOrderBadgeEl.textContent = activeOrder.length > 0
-          ? activeOrder.map(s => `Stage ${s}`).join(' → ')
+          ? activeOrder.map(s => stageMetaInfo[s].title).join(' → ')
           : 'No stages enabled';
       }
 
@@ -1641,21 +1641,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
       enabledOrdered.forEach((sNum, idx) => {
         if (numBadgeMap[sNum]) {
-          numBadgeMap[sNum].textContent = `${ordLabels[idx] || `${idx + 1}th`} • Stage ${sNum}`;
+          numBadgeMap[sNum].textContent = `${ordLabels[idx] || `${idx + 1}th`}`;
         }
       });
       disabledOrdered.forEach((sNum) => {
         if (numBadgeMap[sNum]) {
-          numBadgeMap[sNum].textContent = `Disabled • Stage ${sNum}`;
+          numBadgeMap[sNum].textContent = 'Disabled';
         }
       });
       if (advStagesContainer) {
-        visualCardOrder.forEach((sNum) => {
-          const cardEl = cardMap[sNum];
-          if (cardEl && cardEl.parentElement === advStagesContainer) {
+        const desiredCards = visualCardOrder
+          .map(sNum => cardMap[sNum])
+          .filter(el => el && el.parentElement === advStagesContainer);
+        const currentCards = Array.from(advStagesContainer.children);
+        const orderChanged = desiredCards.length !== currentCards.length ||
+          desiredCards.some((el, idx) => currentCards[idx] !== el);
+        if (orderChanged) {
+          const prevScrollX = window.scrollX;
+          const prevScrollY = window.scrollY;
+          desiredCards.forEach((cardEl) => {
             advStagesContainer.appendChild(cardEl);
-          }
-        });
+          });
+          window.scrollTo(prevScrollX, prevScrollY);
+        }
       }
 
       if (s1Badge) {
@@ -4936,11 +4944,12 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(async () => {
       try {
         // Temporary canvas to read original clean pixels without overlays
+        // Use willReadFrequently: true so Encrypt and Decrypt-Compare use the exact same software 2D rasterizer
         const tempCanvas = document.createElement('canvas');
-        tempCanvas.width = state.encImage.width;
-        tempCanvas.height = state.encImage.height;
-        const tempCtx = tempCanvas.getContext('2d');
-        tempCtx.drawImage(state.encImage, 0, 0);
+        tempCanvas.width = state.encImage.naturalWidth || state.encImage.width;
+        tempCanvas.height = state.encImage.naturalHeight || state.encImage.height;
+        const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+        tempCtx.drawImage(state.encImage, 0, 0, tempCanvas.width, tempCanvas.height);
 
         const imgData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
         const activeMask = getActiveScopeMask();
@@ -5452,32 +5461,28 @@ document.addEventListener('DOMContentLoaded', () => {
       hideCompareError();
       if (cmpResults) cmpResults.style.display = 'none';
 
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-          const w = img.naturalWidth || img.width;
-          const h = img.naturalHeight || img.height;
-          const off = document.createElement('canvas');
-          off.width = w;
-          off.height = h;
-          const ctx = off.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(img, 0, 0, w, h);
-          state.decCompareOrigImageData = ctx.getImageData(0, 0, w, h);
-          state.decCompareOrigName = file.name || 'original_image';
-          if (cmpLabel) {
-            cmpLabel.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-emerald);"></i> Loaded: <b>${state.decCompareOrigName}</b> (${w} × ${h} px)`;
-          }
-          refreshCompareBtn();
-        };
-        img.onerror = () => {
+      // Use the exact same loadImage + willReadFrequently: true 2D software canvas pipeline as Encryption
+      loadImage(file, (img) => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
           state.decCompareOrigImageData = null;
-          showCompareError('Could not decode the uploaded original image file. Please select a valid PNG or BMP image.');
+          showCompareError('Could not decode the uploaded original image file. Please select a valid PNG, JPEG, WebP, or BMP image.');
           refreshCompareBtn();
-        };
-        img.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
+          return;
+        }
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        state.decCompareOrigImageData = ctx.getImageData(0, 0, w, h);
+        state.decCompareOrigName = file.name || 'original_image';
+        if (cmpLabel) {
+          cmpLabel.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--accent-emerald);"></i> Loaded: <b>${state.decCompareOrigName}</b> (${w} × ${h} px)`;
+        }
+        refreshCompareBtn();
+      });
     }
 
     if (cmpInput) {
@@ -5598,75 +5603,87 @@ document.addEventListener('DOMContentLoaded', () => {
   /* ==========================================================================
      Tab 3: Invisible Steganography Logic
      ========================================================================== */
-  DOM.stegoTypeBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      DOM.stegoTypeBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const type = btn.getAttribute('data-type');
-      DOM.stegoEmbedSub.style.display = (type === 'embed') ? 'block' : 'none';
-      DOM.stegoExtractSub.style.display = (type === 'extract') ? 'block' : 'none';
+  if (DOM.stegoTypeBtns && DOM.stegoTypeBtns.length) {
+    DOM.stegoTypeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        DOM.stegoTypeBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const type = btn.getAttribute('data-type');
+        if (DOM.stegoEmbedSub) DOM.stegoEmbedSub.style.display = (type === 'embed') ? 'block' : 'none';
+        if (DOM.stegoExtractSub) DOM.stegoExtractSub.style.display = (type === 'extract') ? 'block' : 'none';
+      });
     });
-  });
+  }
 
-  DOM.stegoCoverInput.addEventListener('change', (e) => {
-    loadImage(e.target.files[0], (img) => {
-      state.stegoCover = img;
-      DOM.btnStegoEmbed.disabled = false;
+  if (DOM.stegoCoverInput) {
+    DOM.stegoCoverInput.addEventListener('change', (e) => {
+      loadImage(e.target.files[0], (img) => {
+        state.stegoCover = img;
+        if (DOM.btnStegoEmbed) DOM.btnStegoEmbed.disabled = false;
+      });
     });
-  });
+  }
 
-  DOM.stegoStegoInput.addEventListener('change', (e) => {
-    loadImage(e.target.files[0], (img) => {
-      state.stegoStego = img;
-      DOM.btnStegoExtract.disabled = false;
+  if (DOM.stegoStegoInput) {
+    DOM.stegoStegoInput.addEventListener('change', (e) => {
+      loadImage(e.target.files[0], (img) => {
+        state.stegoStego = img;
+        if (DOM.btnStegoExtract) DOM.btnStegoExtract.disabled = false;
+      });
     });
-  });
+  }
 
-  DOM.btnStegoEmbed.addEventListener('click', async () => {
-    if (!state.stegoCover) return;
-    const text = DOM.stegoSecretText.value;
-    if (!text) {
-      alert("Please enter a secret text message to hide.");
-      return;
-    }
+  if (DOM.btnStegoEmbed) {
+    DOM.btnStegoEmbed.addEventListener('click', async () => {
+      if (!state.stegoCover) return;
+      const text = DOM.stegoSecretText.value;
+      if (!text) {
+        alert("Please enter a secret text message to hide.");
+        return;
+      }
 
-    const canvas = DOM.canvasStegoResult;
-    renderToCanvas(state.stegoCover, canvas, DOM.phStegoResult);
-    const ctx = canvas.getContext('2d');
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const canvas = DOM.canvasStegoResult;
+      renderToCanvas(state.stegoCover, canvas, DOM.phStegoResult);
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-    try {
-      const embeddedData = await BitEngine.embedStegoPayload(imgData, text, DOM.stegoPwd.value);
-      ctx.putImageData(embeddedData, 0, 0);
-      DOM.extractedPayloadDisplay.textContent = `[SUCCESS] Message securely embedded into image. (${text.length} characters stored)`;
-      DOM.btnDownloadStego.disabled = false;
-    } catch (err) {
-      alert(err.message);
-    }
-  });
+      try {
+        const embeddedData = await BitEngine.embedStegoPayload(imgData, text, DOM.stegoPwd.value);
+        ctx.putImageData(embeddedData, 0, 0);
+        DOM.extractedPayloadDisplay.textContent = `[SUCCESS] Message securely embedded into image. (${text.length} characters stored)`;
+        DOM.btnDownloadStego.disabled = false;
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  }
 
-  DOM.btnStegoExtract.addEventListener('click', async () => {
-    if (!state.stegoStego) return;
+  if (DOM.btnStegoExtract) {
+    DOM.btnStegoExtract.addEventListener('click', async () => {
+      if (!state.stegoStego) return;
 
-    const canvas = DOM.canvasStegoResult;
-    renderToCanvas(state.stegoStego, canvas, DOM.phStegoResult);
-    const ctx = canvas.getContext('2d');
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const canvas = DOM.canvasStegoResult;
+      renderToCanvas(state.stegoStego, canvas, DOM.phStegoResult);
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-    try {
-      const extractedText = await BitEngine.extractStegoPayload(imgData, DOM.stegoExtPwd.value);
-      DOM.extractedPayloadDisplay.textContent = extractedText;
-    } catch (err) {
-      DOM.extractedPayloadDisplay.textContent = `❌ [ERROR] ${err.message}`;
-    }
-  });
+      try {
+        const extractedText = await BitEngine.extractStegoPayload(imgData, DOM.stegoExtPwd.value);
+        DOM.extractedPayloadDisplay.textContent = extractedText;
+      } catch (err) {
+        DOM.extractedPayloadDisplay.textContent = `❌ [ERROR] ${err.message}`;
+      }
+    });
+  }
 
-  DOM.btnDownloadStego.addEventListener('click', () => {
-    const link = document.createElement('a');
-    link.download = 'stego_carrier.png';
-    link.href = DOM.canvasStegoResult.toDataURL('image/png');
-    link.click();
-  });
+  if (DOM.btnDownloadStego) {
+    DOM.btnDownloadStego.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = 'stego_carrier.png';
+      link.href = DOM.canvasStegoResult.toDataURL('image/png');
+      link.click();
+    });
+  }
 
   /* ==========================================================================
      VIDEO SUITE SHARED BRIDGE & TEMPORAL MULTI-FACE TRACKING ENGINE
@@ -7360,9 +7377,136 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Initialize both video modules
-  initVideoEncryptModule();
-  initVideoDecryptModule();
+  /**
+   * Detect human body silhouettes in a video frame using the EXACT SAME Multi-Model Canny Edge AI
+   * as Image Encryption (MediaPipe Selfie Multiclass + Dedicated Portrait Segmenter +
+   * CIE-Lab/Scharr/Canny Edge Map + Color Guided Filter) and split silhouettes into tracked instances.
+   */
+  async function detectBodiesInVideoFrame(frameCanvas, W, H) {
+    await aiReadyPromise;
+    const totalPixels = W * H;
+    const rgba = frameCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    const rgb = new Float32Array(totalPixels * 3);
+    for (let i = 0; i < totalPixels; i++) {
+      rgb[i * 3] = rgba[i * 4] / 255;
+      rgb[i * 3 + 1] = rgba[i * 4 + 1] / 255;
+      rgb[i * 3 + 2] = rgba[i * 4 + 2] / 255;
+    }
+
+    // 1. CIE-Lab + Scharr + Canny NMS & Hysteresis Edge Map (same as Image Encryption)
+    const sobel = computeSobelEdges(rgb, W, H);
+    const canny = sobel.canny || sobel;
+
+    // 2. Dual-Model MediaPipe Person Segmentation (Selfie Multiclass + Portrait Silhouette)
+    const bodyCoarse = new Float32Array(totalPixels);
+    let hasModelOutput = false;
+    if (imageSegmenter) {
+      try {
+        const [masks, portraitRaw] = await Promise.all([
+          runSegmenter(frameCanvas),
+          runPortraitSegmenter(frameCanvas)
+        ]);
+        if (masks && masks.length >= 1) {
+          const bgConf = resampleBilinear(masks[0].data, masks[0].w, masks[0].h, W, H);
+          const portraitMap = portraitRaw
+            ? resampleBilinear(portraitRaw.data, portraitRaw.w, portraitRaw.h, W, H)
+            : null;
+          for (let p = 0; p < totalPixels; p++) {
+            const multiFg = masks.length >= 2 ? Math.min(1, Math.max(0, 1.0 - bgConf[p])) : bgConf[p];
+            bodyCoarse[p] = portraitMap ? (0.65 * multiFg + 0.35 * portraitMap[p]) : multiFg;
+          }
+          hasModelOutput = true;
+        }
+      } catch (e) {
+        console.warn('Multi-model body segmentation error:', e);
+      }
+    }
+
+    if (!hasModelOutput) return [];
+
+    // 3. Edge-Aware Color Guided Filter + Canny/Scharr Boundary Refinement
+    const guidedRadius = Math.max(2, Math.min(6, Math.round(Math.min(W, H) / 80)));
+    const refined = guidedFilterColor(rgb, W, H, bodyCoarse, guidedRadius, 0.002);
+    const bodyBin = new Uint8Array(totalPixels);
+    let hasBodyPixels = false;
+    for (let p = 0; p < totalPixels; p++) {
+      // Tighten uncertain boundary band using Canny/Scharr edge strength
+      const edgePenalty = (refined[p] > 0.35 && refined[p] < 0.65) ? (canny[p] * 0.08) : 0;
+      if ((refined[p] - edgePenalty) >= 0.48) {
+        bodyBin[p] = 1;
+        hasBodyPixels = true;
+      }
+    }
+
+    if (!hasBodyPixels) return [];
+
+    // 4. Connected-component BFS to separate multiple people into individual body instances
+    const visited = new Uint8Array(totalPixels);
+    const minArea = Math.max(40, Math.round(totalPixels * 0.008));
+    const bodies = [];
+    const queue = new Int32Array(totalPixels);
+
+    for (let start = 0; start < totalPixels; start++) {
+      if (bodyBin[start] !== 1 || visited[start]) continue;
+      let head = 0, tail = 0;
+      queue[tail++] = start;
+      visited[start] = 1;
+      let x0 = W, y0 = H, x1 = 0, y1 = 0;
+      let sumX = 0, sumY = 0, rSum = 0, gSum = 0, bSum = 0;
+      const pixels = [];
+
+      while (head < tail) {
+        const idx = queue[head++];
+        pixels.push(idx);
+        const y = Math.floor(idx / W);
+        const x = idx - y * W;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        sumX += x; sumY += y;
+        rSum += rgba[idx * 4]; gSum += rgba[idx * 4 + 1]; bSum += rgba[idx * 4 + 2];
+
+        if (x > 0 && bodyBin[idx - 1] === 1 && !visited[idx - 1]) { visited[idx - 1] = 1; queue[tail++] = idx - 1; }
+        if (x + 1 < W && bodyBin[idx + 1] === 1 && !visited[idx + 1]) { visited[idx + 1] = 1; queue[tail++] = idx + 1; }
+        if (y > 0 && bodyBin[idx - W] === 1 && !visited[idx - W]) { visited[idx - W] = 1; queue[tail++] = idx - W; }
+        if (y + 1 < H && bodyBin[idx + W] === 1 && !visited[idx + W]) { visited[idx + W] = 1; queue[tail++] = idx + W; }
+      }
+
+      if (pixels.length < minArea) continue;
+      const instMask = new Uint8Array(totalPixels);
+      for (let k = 0; k < pixels.length; k++) instMask[pixels[k]] = 1;
+      const n = pixels.length;
+      bodies.push({
+        mask: instMask,
+        bbox: { x0, y0, x1, y1 },
+        cx: sumX / n,
+        cy: sumY / n,
+        fw: Math.max(8, x1 - x0),
+        fh: Math.max(8, y1 - y0),
+        pixelCount: n,
+        confidence: 0.93,
+        hasLandmarks: false,
+        poseVec: [0, 0],
+        colorSig: [rSum / (n * 255), gSum / (n * 255), bSum / (n * 255)],
+        contourPts: [
+          { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }
+        ]
+      });
+    }
+
+    return bodies;
+  }
+
+  // Expose shared video helpers to js/video-app.js (which initializes the upgraded Video Encryption, Decryption & Frame Explorer modules)
+  window.KXBIT_VideoBridge = {
+    FYP_VideoBridge,
+    TRACK_COLORS,
+    detectFacesInVideoFrame,
+    detectBodiesInVideoFrame,
+    trackFacesAcrossVideoFrames,
+    setupPwdToggle
+  };
 
   /* ==========================================================================
      PNG Binary Structure Explorer, Bit/Byte Editor & Optimization Controller
