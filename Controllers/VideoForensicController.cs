@@ -125,7 +125,7 @@ namespace FypKarls.Controllers
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = ffmpegPath,
-                    Arguments = $"-y -i \"{inputVideoPath}\" -c:v libx264 -pix_fmt yuv420p -preset ultrafast -c:a aac -b:a 128k -movflags +faststart \"{tempPreviewMp4}\"",
+                    Arguments = $"-y -i \"{inputVideoPath}\" -vf \"scale='min(640,iw)':-2\" -c:v libx264 -pix_fmt yuv420p -preset ultrafast -crf 28 -threads 2 -c:a aac -b:a 96k -movflags +faststart \"{tempPreviewMp4}\"",
                     RedirectStandardOutput = false,
                     RedirectStandardError = false,
                     UseShellExecute = false,

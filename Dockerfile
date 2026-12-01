@@ -45,7 +45,7 @@ RUN echo "/app" > /etc/ld.so.conf.d/app.conf && ldconfig && \
 # Tune .NET GC for 512MB container memory limits (Render Free Tier)
 ENV LD_LIBRARY_PATH=/app
 ENV DOTNET_GCHeapHardLimit=0x10000000
-ENV DOTNET_GCConserveMemory=9
+ENV DOTNET_GCConserveMemory=5
 ENV ASPNETCORE_ENVIRONMENT=Production
 
 EXPOSE 10000

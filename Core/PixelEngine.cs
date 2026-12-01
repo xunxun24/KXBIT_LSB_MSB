@@ -39,6 +39,22 @@ namespace FypKarls.Core
         /// <param name="width">Image width.</param>
         /// <param name="height">Image height.</param>
         /// <param name="rgbaBuffer">Optional initial RGBA buffer. If null, initializes as black opaque image.</param>
+        private PixelEngine(int width, int height, byte[] ownedBuffer, bool takeOwnership)
+        {
+            _width = width;
+            _height = height;
+            _buffer = ownedBuffer;
+        }
+
+        internal static PixelEngine CreateFromOwnedBuffer(int width, int height, byte[] ownedRgbaBuffer)
+        {
+            if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width), "Width must be greater than 0");
+            if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height), "Height must be greater than 0");
+            if (ownedRgbaBuffer == null || ownedRgbaBuffer.Length != width * height * BytesPerPixel)
+                throw new ArgumentException("Invalid owned RGBA buffer size.", nameof(ownedRgbaBuffer));
+            return new PixelEngine(width, height, ownedRgbaBuffer, takeOwnership: true);
+        }
+
         public PixelEngine(int width, int height, byte[]? rgbaBuffer = null)
         {
             if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width), "Width must be greater than 0");

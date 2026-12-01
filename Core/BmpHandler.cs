@@ -198,7 +198,7 @@ namespace FypKarls.Core
                     }
                 }
 
-                return new PixelEngine(width, height, rgbaBuffer);
+                return PixelEngine.CreateFromOwnedBuffer(width, height, rgbaBuffer);
             }
             finally
             {
