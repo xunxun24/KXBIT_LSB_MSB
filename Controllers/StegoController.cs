@@ -527,7 +527,10 @@ namespace FypKarls.Controllers
 
             try
             {
-                CustomLsbConfig? customConfig = ParseKarlsConfig(configJson);
+                bool autoDetectMatrix = string.IsNullOrWhiteSpace(configJson) ||
+                    string.Equals(configJson.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
+                CustomLsbConfig? customConfig = autoDetectMatrix ? null : ParseKarlsConfig(configJson);
+                if (customConfig == null) autoDetectMatrix = true;
 
                 string ext = Path.GetExtension(file.FileName).ToLowerInvariant();
                 bool isVideo = ext == ".mp4" || ext == ".avi" || ext == ".mov" || ext == ".mkv";
@@ -554,7 +557,7 @@ namespace FypKarls.Controllers
                             {
                                 PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
                                 RoiMask roi = CreateRoiMask(pe, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight);
-                                var candResult = ExtractWorkflow.Execute(pe, roi, password, 0, customConfig);
+                                var candResult = ExtractWorkflow.Execute(pe, roi, password, 0, customConfig, autoDetectMatrix);
                                 if (candResult.Success)
                                 {
                                     extractResult = candResult;
@@ -589,7 +592,7 @@ namespace FypKarls.Controllers
                         roi = CreateRoiMask(engine, "full", 0, 0, 0, 0);
                     }
 
-                    extractResult = ExtractWorkflow.Execute(engine, roi, password, 0, customConfig);
+                    extractResult = ExtractWorkflow.Execute(engine, roi, password, 0, customConfig, autoDetectMatrix);
                 }
 
                 if (!extractResult.Success)
@@ -618,6 +621,7 @@ namespace FypKarls.Controllers
                     logoImageBase64 = logoBase64,
                     hasLogo = !string.IsNullOrEmpty(logoBase64),
                     integrityVerified = extractResult.IntegrityVerified,
+                    detectedMatrix = RoiBorderMarker.FormatConfigSummary(extractResult.DetectedConfig),
                     detectedRoi = extractResult.DetectedRoi != null ? new
                     {
                         type = extractResult.DetectedRoi.Type.ToString(),

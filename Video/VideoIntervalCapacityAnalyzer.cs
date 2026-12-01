@@ -115,11 +115,50 @@ namespace FypKarls.Video
 
         public static bool TryGetCachedVideoPath(string? videoSessionId, out string tempPath)
         {
+            return TryGetCachedVideoInfo(videoSessionId, out tempPath, out _);
+        }
+
+        public static bool TryGetCachedVideoInfo(string? videoSessionId, out string tempPath, out string fileName)
+        {
             tempPath = string.Empty;
+            fileName = string.Empty;
             if (string.IsNullOrWhiteSpace(videoSessionId)) return false;
             if (_videoUploadCache.TryGetValue(videoSessionId, out var entry) && File.Exists(entry.TempPath))
             {
                 tempPath = entry.TempPath;
+                fileName = entry.FileName;
+                return true;
+            }
+            return false;
+        }
+
+        public static bool TryGetCachedFrameCapacity(
+            string? videoSessionId,
+            string roiMode,
+            int roiX,
+            int roiY,
+            int roiWidth,
+            int roiHeight,
+            byte[] embeddingKey,
+            CustomLsbConfig? customConfig,
+            int frameIndex,
+            out int capacityBytes,
+            out double coveragePercent)
+        {
+            capacityBytes = 0;
+            coveragePercent = 0;
+            if (string.IsNullOrWhiteSpace(videoSessionId)) return false;
+
+            string normMode = (roiMode ?? "full").ToLowerInvariant();
+            string rectKey = normMode == "manual" ? $"{roiX}_{roiY}_{roiWidth}_{roiHeight}" : "auto";
+            string cfgKey = customConfig != null ? JsonSerializer.Serialize(customConfig) : "default";
+            string keyHash = Convert.ToHexString(embeddingKey.AsSpan(0, Math.Min(8, embeddingKey.Length)));
+            string key = $"{videoSessionId}|{normMode}|{rectKey}|{cfgKey}|{keyHash}|{frameIndex}";
+
+            if (_intervalScanCache.TryGetValue(key, out var hit))
+            {
+                capacityBytes = hit.CapacityBytes;
+                coveragePercent = hit.CoveragePercent;
                 return true;
             }
             return false;
@@ -135,6 +174,20 @@ namespace FypKarls.Video
             byte[] embeddingKey,
             CustomLsbConfig? customConfig)
         {
+            return ComputeSingleFrameCapacityInternal(engine, roiMode, roiX, roiY, roiWidth, roiHeight, embeddingKey, customConfig, null);
+        }
+
+        private static (int CapacityBytes, double CoveragePercent) ComputeSingleFrameCapacityInternal(
+            PixelEngine engine,
+            string roiMode,
+            int roiX,
+            int roiY,
+            int roiWidth,
+            int roiHeight,
+            byte[] embeddingKey,
+            CustomLsbConfig? customConfig,
+            ushort[]? totalBitsLut)
+        {
             RoiMask roi = CreateRoiMask(engine, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight);
             if (roi.EligiblePixelCount <= 0)
             {
@@ -146,17 +199,37 @@ namespace FypKarls.Video
             else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase)) rType = RoiType.GrayscaleEdge;
             else if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase)) rType = RoiType.ManualBox;
 
-            RoiBorderMarker.AnalyzeRoi(roi, out int rx, out int ry, out int rw, out int rh, out _);
-            RoiMask coreMask = (rType == RoiType.ManualBox || rType == RoiType.Full)
-                ? RoiBorderMarker.GetCoreMask(engine.Width, engine.Height, rx, ry, rw, rh)
-                : RoiBorderMarker.SeparateBorderAndCore(roi).coreMask;
+            RoiMask coreMask;
+            if (rType == RoiType.Full)
+            {
+                coreMask = RoiBorderMarker.GetCoreMask(engine.Width, engine.Height, 0, 0, engine.Width, engine.Height);
+            }
+            else if (rType == RoiType.ManualBox && roiWidth > 0 && roiHeight > 0)
+            {
+                int mx = Math.Max(0, Math.Min(roiX, engine.Width - 1));
+                int my = Math.Max(0, Math.Min(roiY, engine.Height - 1));
+                int mw = Math.Min(roiWidth, engine.Width - mx);
+                int mh = Math.Min(roiHeight, engine.Height - my);
+                coreMask = RoiBorderMarker.GetCoreMask(engine.Width, engine.Height, mx, my, mw, mh);
+            }
+            else if (rType == RoiType.ManualBox)
+            {
+                RoiBorderMarker.AnalyzeRoi(roi, out int rx, out int ry, out int rw, out int rh, out _);
+                coreMask = RoiBorderMarker.GetCoreMask(engine.Width, engine.Height, rx, ry, rw, rh);
+            }
+            else
+            {
+                coreMask = RoiBorderMarker.SeparateBorderAndCore(roi).coreMask;
+            }
 
             if (coreMask.EligiblePixelCount <= 0)
             {
                 return (0, 0.0);
             }
 
-            int singleFrameBytes = CapacityCalculator.CalculateCapacityBytes(engine, coreMask, embeddingKey, customConfig);
+            int singleFrameBytes = totalBitsLut != null
+                ? CapacityCalculator.CalculateCapacityBytesWithLookup(engine, coreMask, totalBitsLut)
+                : CapacityCalculator.CalculateCapacityBytes(engine, coreMask, embeddingKey, customConfig);
             return (singleFrameBytes, Math.Round(coreMask.CoveragePercent, 2));
         }
 
@@ -197,12 +270,29 @@ namespace FypKarls.Video
 
             if (totalFrames > 0)
             {
+                var allTargets = new List<int>();
                 for (int f = 0; f < totalFrames; f += interval)
                 {
-                    targetSet.Add(f);
+                    allTargets.Add(f);
                 }
-                if (targetSet.Count == 0) targetSet.Add(0);
-                estimatedFrames = targetSet.Count;
+                if (allTargets.Count == 0) allTargets.Add(0);
+                estimatedFrames = allTargets.Count;
+
+                // Cap YOLOv8 AI segmentation probes to 16 evenly spaced keyframes so interactive UI capacity checks
+                // stay fast even when Temporal Frame Interval is Every Frame (1).
+                if (normMode == "ai" && allTargets.Count > 16)
+                {
+                    const int maxAiSamples = 16;
+                    for (int s = 0; s < maxAiSamples; s++)
+                    {
+                        int idx = (int)Math.Round(s * (double)(allTargets.Count - 1) / (maxAiSamples - 1));
+                        targetSet.Add(allTargets[idx]);
+                    }
+                }
+                else
+                {
+                    foreach (int f in allTargets) targetSet.Add(f);
+                }
             }
 
             int minCap = int.MaxValue;
@@ -265,6 +355,10 @@ namespace FypKarls.Video
                 }
                 else
                 {
+                    ushort[]? lut = (width > 0 && height > 0)
+                        ? CapacityCalculator.BuildTotalBitsLookupTable(width, height, embeddingKey, customConfig)
+                        : null;
+
                     using var mat = new Mat();
                     for (int f = 0; f <= maxTarget; f++)
                     {
@@ -281,9 +375,13 @@ namespace FypKarls.Video
                         if (!cap.Retrieve(mat) || mat.Empty()) continue;
                         if (width <= 0) width = mat.Width;
                         if (height <= 0) height = mat.Height;
+                        if (lut == null && width > 0 && height > 0)
+                        {
+                            lut = CapacityCalculator.BuildTotalBitsLookupTable(width, height, embeddingKey, customConfig);
+                        }
 
                         PixelEngine pe = BmpHandler.MatToPixelEngine(mat);
-                        var (capBytes, covPct) = ComputeSingleFrameCapacity(pe, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, embeddingKey, customConfig);
+                        var (capBytes, covPct) = ComputeSingleFrameCapacityInternal(pe, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, embeddingKey, customConfig, lut);
                         if (!string.IsNullOrEmpty(fullPrefix))
                         {
                             _intervalScanCache[fullPrefix + f] = (capBytes, covPct, DateTime.UtcNow);

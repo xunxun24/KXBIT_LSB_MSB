@@ -35,14 +35,12 @@ namespace FypKarls.Steganography
         {
             ValidateInputs(image, roi, secretKey, payload);
 
-            // Pre-calculate complexity for all ROI pixels prior to embedding
-            // to ensure strict mathematical determinism.
-            var complexityMap = PreComputeComplexity(image, roi);
-
             int[] payloadBits = BitOps.BytesToBits(payload);
             int bitIndex = 0;
 
-            // Traverse pixels in row-major order
+            // PixelComplexity.Calculate masks lower 3 bits (0xF8), and KarlsSelector strictly modifies bits 0..2,
+            // so computing complexity lazily per visited ROI pixel is mathematically identical to precomputing the whole frame
+            // while avoiding full-frame allocations and scanning pixels beyond payloadBits.Length.
             for (int y = 0; y < image.Height; y++)
             {
                 for (int x = 0; x < image.Width; x++)
@@ -55,8 +53,7 @@ namespace FypKarls.Steganography
                     if (!roi[x, y])
                         continue;
 
-                    // Retrieve pre-computed local complexity
-                    ComplexityLevel complexity = complexityMap[y * image.Width + x];
+                    ComplexityLevel complexity = PixelComplexity.Calculate(image, x, y);
 
                     // Invoke core selection function
                     EmbeddingDecision decision = KarlsSelector.Decide(secretKey, x, y, complexity, customConfig);

@@ -73,48 +73,108 @@ namespace FypKarls.Workflows
                 if (string.IsNullOrEmpty(password)) return Fail("Password cannot be null or empty");
                 if (string.IsNullOrEmpty(message)) return Fail("Message cannot be null or empty");
 
-                // Step 1: Encode message to UTF-8 bytes
                 byte[] messageBytes = Encoding.UTF8.GetBytes(message);
-
-                // Step 2: Build authenticated structured payload
                 byte[] structuredPayload = PayloadBuilder.Build(password, messageBytes, logoBytes);
-
-                // Step 3: Derive dedicated selection key for KARLS spatial allocation
                 byte[] embeddingKey = Cryptography.KeyDerivation.DeriveKey(
                     password,
                     Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
 
-                RoiBorderMarker.AnalyzeRoi(roi, out int minX, out int minY, out int boxW, out int boxH, out RoiType detectedType);
-                RoiType effectiveType = roiType ?? detectedType;
+                return ExecutePrebuilt(
+                    image,
+                    roi,
+                    password,
+                    structuredPayload,
+                    embeddingKey,
+                    beaconMask: null,
+                    roiType,
+                    rx,
+                    ry,
+                    rw,
+                    rh,
+                    customConfig,
+                    skipFullCapacityScan: false,
+                    knownCapacityBytes: 0);
+            }
+            catch (Exception ex)
+            {
+                return Fail(ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// High-throughput embedding path reusing pre-derived cryptographic keys and pre-encrypted payload
+        /// (ideal for multi-frame video steganography to avoid redundant PBKDF2 &amp; full-ROI capacity scans).
+        /// </summary>
+        public static EmbedResult ExecutePrebuilt(
+            PixelEngine image,
+            RoiMask roi,
+            string password,
+            byte[] structuredPayload,
+            byte[] embeddingKey,
+            byte[]? beaconMask = null,
+            RoiType? roiType = null,
+            int rx = 0,
+            int ry = 0,
+            int rw = 0,
+            int rh = 0,
+            CustomLsbConfig? customConfig = null,
+            bool skipFullCapacityScan = false,
+            int knownCapacityBytes = 0)
+        {
+            try
+            {
+                if (image == null) return Fail("Image cannot be null");
+                if (roi == null) return Fail("ROI mask cannot be null");
+                if (string.IsNullOrEmpty(password)) return Fail("Password cannot be null or empty");
+                if (structuredPayload == null || structuredPayload.Length == 0) return Fail("Payload cannot be null or empty");
+                if (embeddingKey == null || embeddingKey.Length == 0) return Fail("Embedding key cannot be null or empty");
+
+                RoiType effectiveType;
+                if (roiType.HasValue)
+                {
+                    effectiveType = roiType.Value;
+                }
+                else
+                {
+                    RoiBorderMarker.AnalyzeRoi(roi, out _, out _, out _, out _, out RoiType detectedType);
+                    effectiveType = detectedType;
+                }
 
                 RoiMask activeEmbeddingMask;
                 if (effectiveType == RoiType.ManualBox || effectiveType == RoiType.Full)
                 {
-                    // For Manual Box & Full Frame: mark 1-pixel border with encrypted beacon and color parity marker,
-                    // and dedicate the interior CoreMask for KARLS (zero collision guarantee)
-                    activeEmbeddingMask = RoiBorderMarker.MarkBorder(image, roi, password, effectiveType, rx, ry, rw, rh);
+                    activeEmbeddingMask = RoiBorderMarker.MarkBorder(image, roi, password, effectiveType, rx, ry, rw, rh, beaconMask, customConfig);
                 }
                 else if (effectiveType == RoiType.AiDetection || effectiveType == RoiType.GrayscaleEdge)
                 {
-                    // For AI Silhouette & Grayscale Canny: mark 1-pixel outer contour with encrypted beacon and parity marker on Blue channel,
-                    // and dedicate the interior CoreMask for KARLS payload (zero collision guarantee)
-                    activeEmbeddingMask = RoiBorderMarker.MarkBorder(image, roi, password, effectiveType);
+                    activeEmbeddingMask = RoiBorderMarker.MarkBorder(image, roi, password, effectiveType, precomputedBeaconMask: beaconMask, customConfig: customConfig);
                 }
                 else
                 {
                     activeEmbeddingMask = roi;
                 }
 
-                // Step 4: Validate capacity bounds on the active embedding mask
-                int capacityBytes = CapacityCalculator.CalculateCapacityBytes(image, activeEmbeddingMask, embeddingKey, customConfig);
-                if (capacityBytes < structuredPayload.Length)
+                int capacityBytes;
+                if (knownCapacityBytes > 0)
                 {
-                    return Fail(
-                        $"Insufficient ROI capacity! Requires {structuredPayload.Length} bytes, " +
-                        $"available: {capacityBytes} bytes. Please expand the ROI area, allow more channels/bits, or shorten the secret message.");
+                    capacityBytes = knownCapacityBytes;
+                }
+                else if (skipFullCapacityScan)
+                {
+                    capacityBytes = 0;
+                }
+                else
+                {
+                    capacityBytes = CapacityCalculator.CalculateCapacityBytes(image, activeEmbeddingMask, embeddingKey, customConfig);
+                    if (capacityBytes < structuredPayload.Length)
+                    {
+                        return Fail(
+                            $"Insufficient ROI capacity! Requires {structuredPayload.Length} bytes, " +
+                            $"available: {capacityBytes} bytes. Please expand the ROI area, allow more channels/bits, or shorten the secret message.");
+                    }
                 }
 
-                // Step 5: Execute KARLS embedding strictly inside the active mask
+                // KarlsEmbedder.Embed enforces capacity strictly and throws if payloadBits exceed available bits
                 KarlsEmbedder.Embed(image, activeEmbeddingMask, embeddingKey, structuredPayload, customConfig);
 
                 return new EmbedResult

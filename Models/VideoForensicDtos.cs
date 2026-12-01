@@ -242,6 +242,7 @@ namespace FypKarls.Models
         public bool IntegrityVerified { get; set; }
         public int DetectedFrameIndex { get; set; }
         public object? DetectedRoi { get; set; }
+        public string? DetectedMatrix { get; set; }
         public string? WebPreviewUrl { get; set; }
         public string? ErrorMessage { get; set; }
     }

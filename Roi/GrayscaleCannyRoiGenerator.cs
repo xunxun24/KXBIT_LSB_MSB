@@ -39,6 +39,11 @@ namespace FypKarls.Roi
         /// </summary>
         public static CannyPipelineResult GenerateDetailedPipeline(PixelEngine engine, double threshold1 = 50, double threshold2 = 150)
         {
+            return GenerateDetailedPipeline(engine, threshold1, threshold2, includeStageImages: true);
+        }
+
+        internal static CannyPipelineResult GenerateDetailedPipeline(PixelEngine engine, double threshold1, double threshold2, bool includeStageImages)
+        {
             if (engine == null) throw new ArgumentNullException(nameof(engine));
 
             int width = engine.Width;
@@ -47,50 +52,64 @@ namespace FypKarls.Roi
             // ---------------- Stage 1: Convert to Grayscale with 0xF8 bitmask invariance ----------------
             // Guarantees stego carrier produces an identical grayscale image as the cover image (blind recovery)
             using var grayMat = new Mat(height, width, MatType.CV_8UC1);
-            for (int y = 0; y < height; y++)
+            byte[] rgba = engine.GetRawBufferDirect();
+            unsafe
             {
-                for (int x = 0; x < width; x++)
+                byte* dstPtr = (byte*)grayMat.DataPointer;
+                long dstStep = grayMat.Step();
+                for (int y = 0; y < height; y++)
                 {
-                    Pixel32 p = engine.GetPixel(x, y);
-                    byte r = (byte)(p.R & 0xF8);
-                    byte g = (byte)(p.G & 0xF8);
-                    byte b = (byte)(p.B & 0xF8);
-                    byte gray = (byte)(0.299 * r + 0.587 * g + 0.114 * b);
-                    grayMat.Set(y, x, gray);
+                    byte* dstRow = dstPtr + y * dstStep;
+                    int srcRow = y * width * 4;
+                    for (int x = 0; x < width; x++)
+                    {
+                        int s = srcRow + x * 4;
+                        byte r = (byte)(rgba[s + 0] & 0xF8);
+                        byte g = (byte)(rgba[s + 1] & 0xF8);
+                        byte b = (byte)(rgba[s + 2] & 0xF8);
+                        dstRow[x] = (byte)(0.299 * r + 0.587 * g + 0.114 * b);
+                    }
                 }
             }
-            string stage1Base64 = MatToPngBase64(grayMat);
+            string stage1Base64 = includeStageImages ? MatToPngBase64(grayMat) : "";
 
             // ---------------- Stage 2: Gaussian Blur (3x3) ----------------
             // Filters sensor high-frequency noise while preserving true object boundaries
             using var blurred = new Mat();
             Cv2.GaussianBlur(grayMat, blurred, new OpenCvSharp.Size(3, 3), 0);
-            string stage2Base64 = MatToPngBase64(blurred);
+            string stage2Base64 = includeStageImages ? MatToPngBase64(blurred) : "";
 
             // ---------------- Stage 3: OpenCV Canny Edge Detection ----------------
             // Computes Sobel gradient magnitude, non-maximum suppression, and hysteresis thresholds
             using var edges = new Mat();
             Cv2.Canny(blurred, edges, threshold1, threshold2);
-            string stage3Base64 = MatToPngBase64(edges);
+            string stage3Base64 = includeStageImages ? MatToPngBase64(edges) : "";
 
             // ---------------- Stage 4: Morphological Dilation (3x3 Kernel) ----------------
             // Connects disjoint contours and widens 1px skeleton into 3px edge corridor to boost stego capacity
             using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new OpenCvSharp.Size(3, 3));
             using var dilatedEdges = new Mat();
             Cv2.Dilate(edges, dilatedEdges, kernel);
-            string stage4Base64 = MatToPngBase64(dilatedEdges);
+            string stage4Base64 = includeStageImages ? MatToPngBase64(dilatedEdges) : "";
 
             bool[] maskData = new bool[width * height];
             bool hasEdges = false;
 
-            for (int y = 0; y < height; y++)
+            unsafe
             {
-                for (int x = 0; x < width; x++)
+                byte* edgePtr = (byte*)dilatedEdges.DataPointer;
+                long edgeStep = dilatedEdges.Step();
+                for (int y = 0; y < height; y++)
                 {
-                    if (dilatedEdges.At<byte>(y, x) > 0)
+                    byte* edgeRow = edgePtr + y * edgeStep;
+                    int dstRow = y * width;
+                    for (int x = 0; x < width; x++)
                     {
-                        maskData[y * width + x] = true;
-                        hasEdges = true;
+                        if (edgeRow[x] > 0)
+                        {
+                            maskData[dstRow + x] = true;
+                            hasEdges = true;
+                        }
                     }
                 }
             }
@@ -127,7 +146,7 @@ namespace FypKarls.Roi
         /// </summary>
         public static RoiMask GenerateMask(PixelEngine engine, double threshold1 = 50, double threshold2 = 150)
         {
-            return GenerateDetailedPipeline(engine, threshold1, threshold2).Mask;
+            return GenerateDetailedPipeline(engine, threshold1, threshold2, includeStageImages: false).Mask;
         }
     }
 }

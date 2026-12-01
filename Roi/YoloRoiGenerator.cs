@@ -63,12 +63,19 @@ namespace FypKarls.Roi
 
             byte[] rgbaBuffer = engine.GetRawBufferDirect();
             byte[] maskedBuffer = new byte[rgbaBuffer.Length];
-            for (int i = 0; i < rgbaBuffer.Length; i += 4)
+            unsafe
             {
-                maskedBuffer[i] = (byte)(rgbaBuffer[i] & 0xF8);         // R (Mask lower 3 bits)
-                maskedBuffer[i + 1] = (byte)(rgbaBuffer[i + 1] & 0xF8); // G (Mask lower 3 bits)
-                maskedBuffer[i + 2] = (byte)(rgbaBuffer[i + 2] & 0xF8); // B (Mask lower 3 bits)
-                maskedBuffer[i + 3] = 255;                             // Alpha
+                int pixelCount = rgbaBuffer.Length >> 2;
+                fixed (byte* srcB = rgbaBuffer)
+                fixed (byte* dstB = maskedBuffer)
+                {
+                    uint* srcU = (uint*)srcB;
+                    uint* dstU = (uint*)dstB;
+                    for (int i = 0; i < pixelCount; i++)
+                    {
+                        dstU[i] = (srcU[i] & 0x00F8F8F8u) | 0xFF000000u;
+                    }
+                }
             }
 
             // Convert PixelEngine RGBA to SKBitmap
@@ -117,17 +124,20 @@ namespace FypKarls.Roi
                             var box = result.BoundingBox;
                             if (result.BitPackedPixelMask != null && result.BitPackedPixelMask.Length > 0)
                             {
-                                var bitArray = new BitArray(result.BitPackedPixelMask);
+                                byte[] bitPacked = result.BitPackedPixelMask;
+                                int maxBits = bitPacked.Length << 3;
                                 int bitIndex = 0;
                                 for (int y = box.Top; y < box.Bottom; y++)
                                 {
+                                    bool yValid = y >= 0 && y < height;
+                                    int rowOffset = y * width;
                                     for (int x = box.Left; x < box.Right; x++)
                                     {
-                                        if (x >= 0 && x < width && y >= 0 && y < height)
+                                        if (yValid && x >= 0 && x < width && bitIndex < maxBits)
                                         {
-                                            if (bitIndex < bitArray.Length && bitArray[bitIndex])
+                                            if ((bitPacked[bitIndex >> 3] & (1 << (bitIndex & 7))) != 0)
                                             {
-                                                maskData[y * width + x] = true;
+                                                maskData[rowOffset + x] = true;
                                                 hasDetections = true;
                                             }
                                         }

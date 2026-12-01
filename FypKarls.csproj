@@ -13,8 +13,10 @@
 
   <ItemGroup>
     <Compile Remove="Tests\**" />
+    <Content Remove="Tests\**" />
     <None Remove="Tests\**" />
     <Compile Remove="scratch\**" />
+    <Content Remove="scratch\**" />
     <None Remove="scratch\**" />
     <Compile Remove="MainWindow.xaml.cs" />
     <Compile Remove="ComparatorWindow.xaml.cs" />

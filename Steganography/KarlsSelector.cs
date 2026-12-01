@@ -443,6 +443,113 @@ namespace FypKarls.Steganography
         }
 
         /// <summary>
+        /// Computes HMACSHA256 once for pixel (x, y) and packs the resulting bit counts for
+        /// ComplexityLevel.Low (bits 0..3), Medium (bits 4..7), and High (bits 8..11) into a single ushort.
+        /// Produces values mathematically identical to DecideTotalBits across all 3 complexity tiers.
+        /// </summary>
+        public static ushort DecideTotalBitsPacked(byte[] secretKey, int x, int y, NormalizedCustomConfig? normalizedConfig = null)
+        {
+            if (secretKey == null || secretKey.Length == 0)
+                throw new ArgumentException("Secret key cannot be null or empty", nameof(secretKey));
+
+            Span<byte> input = stackalloc byte[8];
+            BitConverter.TryWriteBytes(input.Slice(0, 4), x);
+            BitConverter.TryWriteBytes(input.Slice(4, 4), y);
+
+            Span<byte> hash = stackalloc byte[32];
+            HMACSHA256.HashData(secretKey, input, hash);
+
+            if ((hash[0] % SkipDenominator) == 0)
+            {
+                return 0;
+            }
+
+            if (normalizedConfig == null)
+            {
+                ChannelId[] selectedChannels = ChannelCombinations[hash[1] % ChannelCombinations.Length];
+                int packed = 0;
+                for (int c = 0; c < 3; c++)
+                {
+                    int maxBitsPerChannel = c + 1;
+                    int totalBits = 0;
+                    int hashOffset = 2;
+                    for (int i = 0; i < selectedChannels.Length; i++)
+                    {
+                        int bitsForChannel;
+                        if (hashOffset < hash.Length)
+                        {
+                            bitsForChannel = (hash[hashOffset] % maxBitsPerChannel) + 1;
+                            if (bitsForChannel > maxBitsPerChannel) bitsForChannel = maxBitsPerChannel;
+                            hashOffset++;
+                        }
+                        else
+                        {
+                            bitsForChannel = 1;
+                        }
+
+                        if (bitsForChannel != 3)
+                        {
+                            hashOffset += bitsForChannel;
+                        }
+                        totalBits += bitsForChannel;
+                    }
+                    packed |= (totalBits & 0xF) << (c * 4);
+                }
+                return (ushort)packed;
+            }
+
+            if (!normalizedConfig.HasAnyChannel)
+            {
+                return 0;
+            }
+
+            ChannelId[] customSelectedChannels = normalizedConfig.CandidateCombos[hash[1] % normalizedConfig.CandidateCombos.Length];
+            int customPacked = 0;
+            for (int c = 0; c < 3; c++)
+            {
+                int maxBitsPerChannel = c + 1;
+                int customTotalBits = 0;
+                int cHashOffset = 2;
+
+                for (int i = 0; i < customSelectedChannels.Length; i++)
+                {
+                    int[] chBits = customSelectedChannels[i] switch
+                    {
+                        ChannelId.R => normalizedConfig.ValidBitsR,
+                        ChannelId.G => normalizedConfig.ValidBitsG,
+                        ChannelId.B => normalizedConfig.ValidBitsB,
+                        _ => Array.Empty<int>()
+                    };
+
+                    if (chBits.Length == 0) continue;
+
+                    int maxAllowedForCh = Math.Min(chBits.Length, maxBitsPerChannel);
+                    int bitsForChannel;
+                    if (cHashOffset < hash.Length)
+                    {
+                        bitsForChannel = (hash[cHashOffset] % maxAllowedForCh) + 1;
+                        cHashOffset++;
+                    }
+                    else
+                    {
+                        bitsForChannel = 1;
+                    }
+                    if (bitsForChannel > maxAllowedForCh) bitsForChannel = maxAllowedForCh;
+
+                    if (bitsForChannel != chBits.Length)
+                    {
+                        cHashOffset += bitsForChannel;
+                    }
+
+                    customTotalBits += bitsForChannel;
+                }
+                customPacked |= (customTotalBits & 0xF) << (c * 4);
+            }
+
+            return (ushort)customPacked;
+        }
+
+        /// <summary>
         /// Selects bit positions deterministically based on HMAC hash bytes.
         /// </summary>
         private static int[] SelectBitPositions(ReadOnlySpan<byte> hash, ref int hashOffset, int count)

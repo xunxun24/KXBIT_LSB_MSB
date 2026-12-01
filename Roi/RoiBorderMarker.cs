@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 using FypKarls.Core;
+using FypKarls.Steganography;
 
 namespace FypKarls.Roi
 {
@@ -27,9 +28,11 @@ namespace FypKarls.Roi
         public int Y { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
+        public bool HasBeaconMatrix { get; set; }
+        public CustomLsbConfig? DetectedMatrix { get; set; }
 
         public override string ToString() =>
-            $"[RoiBorderInfo Type={Type}, X={X}, Y={Y}, W={Width}, H={Height}]";
+            $"[RoiBorderInfo Type={Type}, X={X}, Y={Y}, W={Width}, H={Height}, HasMatrix={HasBeaconMatrix}, Matrix={RoiBorderMarker.FormatConfigSummary(DetectedMatrix)}]";
     }
 
     /// <summary>
@@ -46,7 +49,82 @@ namespace FypKarls.Roi
     {
         public const int BeaconBytes = 10;
         public const int BeaconBits = BeaconBytes * 8; // 80 bits
+        public const int MatrixExtBytes = 2;
+        public const int MatrixExtBits = MatrixExtBytes * 8; // 16 bits (pixels 80..95)
         private static readonly byte[] Magic = new byte[] { (byte)'K', (byte)'B', (byte)'X' }; // 3 bytes
+
+        /// <summary>
+        /// Encodes a CustomLsbConfig into a 9-bit RGB bit-plane mask (bits 0..2 = R0..2, 3..5 = G0..2, 6..8 = B0..2).
+        /// Returns 0 when config is null (unconstrained Standard 9-bpp KARLS mode).
+        /// </summary>
+        public static int EncodeConfigBitmask9(CustomLsbConfig? config)
+        {
+            if (config == null) return 0;
+            int mask9 = 0;
+            if (config.EnableR && config.BitsR != null)
+            {
+                foreach (int b in config.BitsR)
+                    if (b >= 0 && b <= 2) mask9 |= (1 << b);
+            }
+            if (config.EnableG && config.BitsG != null)
+            {
+                foreach (int b in config.BitsG)
+                    if (b >= 0 && b <= 2) mask9 |= (1 << (3 + b));
+            }
+            if (config.EnableB && config.BitsB != null)
+            {
+                foreach (int b in config.BitsB)
+                    if (b >= 0 && b <= 2) mask9 |= (1 << (6 + b));
+            }
+            return mask9;
+        }
+
+        /// <summary>
+        /// Reconstructs a CustomLsbConfig from a 9-bit RGB bit-plane mask.
+        /// </summary>
+        public static CustomLsbConfig DecodeConfigBitmask9(int mask9)
+        {
+            var r = new List<int>(3);
+            var g = new List<int>(3);
+            var b = new List<int>(3);
+            for (int bit = 0; bit <= 2; bit++)
+            {
+                if ((mask9 & (1 << bit)) != 0) r.Add(bit);
+                if ((mask9 & (1 << (3 + bit))) != 0) g.Add(bit);
+                if ((mask9 & (1 << (6 + bit))) != 0) b.Add(bit);
+            }
+            return new CustomLsbConfig
+            {
+                EnableR = r.Count > 0,
+                BitsR = r,
+                EnableG = g.Count > 0,
+                BitsG = g,
+                EnableB = b.Count > 0,
+                BitsB = b
+            };
+        }
+
+        public static string FormatConfigSummary(CustomLsbConfig? config)
+        {
+            if (config == null) return "R[0,1,2] G[0,1,2] B[0,1,2] (9 bpp Standard)";
+            int m = EncodeConfigBitmask9(config);
+            if (m == 0 || m == 0x1FF) return "R[0,1,2] G[0,1,2] B[0,1,2] (9 bpp Full)";
+            var cfg = DecodeConfigBitmask9(m);
+            int total = cfg.BitsR.Count + cfg.BitsG.Count + cfg.BitsB.Count;
+            string rs = cfg.BitsR.Count > 0 ? $"R[{string.Join(",", cfg.BitsR)}]" : "R[-]";
+            string gs = cfg.BitsG.Count > 0 ? $"G[{string.Join(",", cfg.BitsG)}]" : "G[-]";
+            string bs = cfg.BitsB.Count > 0 ? $"B[{string.Join(",", cfg.BitsB)}]" : "B[-]";
+            return $"{rs} {gs} {bs} ({total} bpp)";
+        }
+
+        private static byte CalculateMatrixCrc6(byte[] rawBeacon0to7, ushort matrixWordLow10)
+        {
+            byte[] buf = new byte[10];
+            Array.Copy(rawBeacon0to7, 0, buf, 0, 8);
+            buf[8] = (byte)(matrixWordLow10 & 0xFF);
+            buf[9] = (byte)((matrixWordLow10 >> 8) & 0x03);
+            return (byte)(CalculateCrc16(buf, 0, 10) & 0x3F);
+        }
 
         /// <summary>
         /// Derives a 32-byte pseudo-random masking stream from user password.
@@ -245,7 +323,7 @@ namespace FypKarls.Roi
             if (core.EligiblePixelCount == 0 || core.EligiblePixelCount < roi.EligiblePixelCount * 0.4)
             {
                 // For thin-line ROI masks (e.g. Canny edges), morph erosion would deplete the core.
-                // Instead, reserve only the first BeaconBits coordinates for border beacon,
+                // Reserve BeaconBits + MatrixExtBits (when available) for border beacon + RGB matrix metadata,
                 // and preserve all remaining pixels in coreMask for embedding!
                 core = new RoiMask(roi.Width, roi.Height);
                 for (int y = 0; y < roi.Height; y++)
@@ -255,7 +333,8 @@ namespace FypKarls.Roi
                         if (roi[x, y]) core[x, y] = true;
                     }
                 }
-                int reserved = Math.Min(BeaconBits, border.Count);
+                int needed = border.Count >= BeaconBits + MatrixExtBits ? (BeaconBits + MatrixExtBits) : BeaconBits;
+                int reserved = Math.Min(needed, border.Count);
                 for (int i = 0; i < reserved; i++)
                 {
                     core[border[i].x, border[i].y] = false;
@@ -278,21 +357,37 @@ namespace FypKarls.Roi
             int explicitRx = 0,
             int explicitRy = 0,
             int explicitRw = 0,
-            int explicitRh = 0)
+            int explicitRh = 0,
+            byte[]? precomputedBeaconMask = null,
+            CustomLsbConfig? customConfig = null)
         {
             if (image == null) throw new ArgumentNullException(nameof(image));
             if (roi == null) throw new ArgumentNullException(nameof(roi));
             if (string.IsNullOrEmpty(password)) throw new ArgumentException("Password required", nameof(password));
 
-            AnalyzeRoi(roi, out int rx, out int ry, out int rw, out int rh, out RoiType detectedType);
-
-            RoiType type = explicitType ?? detectedType;
-            if (explicitRw > 0 && explicitRh > 0)
+            RoiType type;
+            int rx, ry, rw, rh;
+            if (explicitType.HasValue &&
+                (explicitType.Value == RoiType.ManualBox || explicitType.Value == RoiType.Full) &&
+                explicitRw > 0 && explicitRh > 0)
             {
+                type = explicitType.Value;
                 rx = explicitRx;
                 ry = explicitRy;
                 rw = explicitRw;
                 rh = explicitRh;
+            }
+            else
+            {
+                AnalyzeRoi(roi, out rx, out ry, out rw, out rh, out RoiType detectedType);
+                type = explicitType ?? detectedType;
+                if (explicitRw > 0 && explicitRh > 0)
+                {
+                    rx = explicitRx;
+                    ry = explicitRy;
+                    rw = explicitRw;
+                    rh = explicitRh;
+                }
             }
 
             // Construct 10-byte raw beacon
@@ -310,14 +405,25 @@ namespace FypKarls.Roi
             beacon[8] = (byte)(crc & 0xFF);
             beacon[9] = (byte)((crc >> 8) & 0xFF);
 
-            // Encrypt beacon using password-derived keystream
-            byte[] mask = DeriveBeaconMask(password);
+            // Prepare 2-byte encrypted KARLS RGB Matrix extension (bits 80..95)
+            int mask9 = EncodeConfigBitmask9(customConfig);
+            ushort matrixWordLow10 = (ushort)((mask9 & 0x1FF) | (1 << 9));
+            byte crc6 = CalculateMatrixCrc6(beacon, matrixWordLow10);
+            ushort matrixWord = (ushort)(matrixWordLow10 | ((crc6 & 0x3F) << 10));
+
+            // Encrypt beacon and matrix extension using password-derived keystream
+            byte[] mask = precomputedBeaconMask ?? DeriveBeaconMask(password);
             for (int i = 0; i < BeaconBytes; i++)
             {
                 beacon[i] ^= mask[i];
             }
 
+            byte[] matrixExt = new byte[MatrixExtBytes];
+            matrixExt[0] = (byte)((matrixWord & 0xFF) ^ mask[10]);
+            matrixExt[1] = (byte)(((matrixWord >> 8) & 0xFF) ^ mask[11]);
+
             int[] beaconBits = BitOps.BytesToBits(beacon); // 80 bits
+            int[] matrixExtBits = BitOps.BytesToBits(matrixExt); // 16 bits
 
             // Retrieve border path
             List<(int x, int y)> perimeter;
@@ -350,8 +456,16 @@ namespace FypKarls.Roi
                 image.SetBit(px, py, ChannelId.B, 0, beaconBits[i]);
             }
 
+            // Embed 16-bit RGB bit-plane matrix extension into pixels 80..95 when available
+            int matrixEnd = perimeter.Count >= BeaconBits + MatrixExtBits ? BeaconBits + MatrixExtBits : beaconBitLimit;
+            for (int i = beaconBitLimit; i < matrixEnd; i++)
+            {
+                var (px, py) = perimeter[i];
+                image.SetBit(px, py, ChannelId.B, 0, matrixExtBits[i - BeaconBits]);
+            }
+
             // Apply subtle color parity marker to all subsequent perimeter pixels
-            for (int i = beaconBitLimit; i < perimeter.Count; i++)
+            for (int i = matrixEnd; i < perimeter.Count; i++)
             {
                 var (px, py) = perimeter[i];
                 int parityTarget = (mask[i % mask.Length] >> (i % 8)) & 1;
@@ -359,6 +473,98 @@ namespace FypKarls.Roi
             }
 
             return coreMask;
+        }
+
+        private static (bool HasMatrix, CustomLsbConfig? Matrix) TryReadMatrixExtensionFromPerimeter(
+            PixelEngine image,
+            List<(int x, int y)> perimeter,
+            byte[] decryptedBeacon0to7,
+            byte[] mask)
+        {
+            if (perimeter.Count < BeaconBits + MatrixExtBits)
+                return (false, null);
+
+            int[] extBits = new int[MatrixExtBits];
+            for (int i = 0; i < MatrixExtBits; i++)
+            {
+                var (px, py) = perimeter[BeaconBits + i];
+                extBits[i] = image.GetBit(px, py, ChannelId.B, 0);
+            }
+
+            byte[] extBytes = BitOps.BitsToBytes(extBits);
+            if (extBytes.Length < MatrixExtBytes)
+                return (false, null);
+
+            byte m0 = (byte)(extBytes[0] ^ mask[10]);
+            byte m1 = (byte)(extBytes[1] ^ mask[11]);
+            ushort word = (ushort)(m0 | (m1 << 8));
+
+            bool hasMatrix = ((word >> 9) & 1) == 1;
+            if (!hasMatrix)
+                return (false, null);
+
+            byte expectedCrc6 = CalculateMatrixCrc6(decryptedBeacon0to7, (ushort)(word & 0x3FF));
+            byte actualCrc6 = (byte)((word >> 10) & 0x3F);
+            if (expectedCrc6 != actualCrc6)
+                return (false, null);
+
+            int mask9 = word & 0x1FF;
+            return (true, mask9 == 0 ? null : DecodeConfigBitmask9(mask9));
+        }
+
+        /// <summary>
+        /// Reads the encrypted border beacon and RGB bit-plane matrix metadata from a reconstructed AI/Canny border pixel list.
+        /// </summary>
+        public static bool TryReadBeaconAndMatrixFromBorder(
+            PixelEngine image,
+            List<(int x, int y)> sortedBorderPixels,
+            string password,
+            out RoiBorderInfo? info)
+        {
+            info = null;
+            if (image == null || sortedBorderPixels == null || sortedBorderPixels.Count < BeaconBits || string.IsNullOrEmpty(password))
+                return false;
+
+            byte[] mask = DeriveBeaconMask(password);
+            int[] readBits = new int[BeaconBits];
+            for (int i = 0; i < BeaconBits; i++)
+            {
+                var (px, py) = sortedBorderPixels[i];
+                readBits[i] = image.GetBit(px, py, ChannelId.B, 0);
+            }
+
+            byte[] readBytes = BitOps.BitsToBytes(readBits);
+            if (readBytes.Length < BeaconBytes) return false;
+
+            byte[] decrypted = new byte[BeaconBytes];
+            for (int i = 0; i < BeaconBytes; i++)
+            {
+                decrypted[i] = (byte)(readBytes[i] ^ mask[i]);
+            }
+
+            if (decrypted[0] != Magic[0] || decrypted[1] != Magic[1] || decrypted[2] != Magic[2])
+                return false;
+
+            ushort expectedCrc = CalculateCrc16(decrypted, 0, 8);
+            ushort actualCrc = (ushort)(decrypted[8] | (decrypted[9] << 8));
+            if (expectedCrc != actualCrc)
+                return false;
+
+            ushort cw = (ushort)(decrypted[4] | (decrypted[5] << 8));
+            ushort ch = (ushort)(decrypted[6] | (decrypted[7] << 8));
+            var (hasMatrix, matrix) = TryReadMatrixExtensionFromPerimeter(image, sortedBorderPixels, decrypted, mask);
+
+            info = new RoiBorderInfo
+            {
+                Type = (RoiType)decrypted[3],
+                X = sortedBorderPixels[0].x,
+                Y = sortedBorderPixels[0].y,
+                Width = cw,
+                Height = ch,
+                HasBeaconMatrix = hasMatrix,
+                DetectedMatrix = matrix
+            };
+            return true;
         }
 
         /// <summary>
@@ -475,13 +681,23 @@ namespace FypKarls.Roi
                         continue;
 
                     // Beacon authenticated with 100% mathematical certainty!
+                    bool hasMatrix = false;
+                    CustomLsbConfig? detectedMatrix = null;
+                    if (candidateW >= 2 && candidateH >= 2)
+                    {
+                        var fullRectPerimeter = GetRectanglePerimeter(x, y, candidateW, candidateH);
+                        (hasMatrix, detectedMatrix) = TryReadMatrixExtensionFromPerimeter(image, fullRectPerimeter, decrypted, mask);
+                    }
+
                     info = new RoiBorderInfo
                     {
                         Type = (RoiType)decrypted[3],
                         X = x,
                         Y = y,
                         Width = candidateW,
-                        Height = candidateH
+                        Height = candidateH,
+                        HasBeaconMatrix = hasMatrix,
+                        DetectedMatrix = detectedMatrix
                     };
 
                     if (info.Type == RoiType.ManualBox || info.Type == RoiType.Full)

@@ -1280,10 +1280,21 @@ document.addEventListener('DOMContentLoaded', () => {
         updateExtChannelUi('b', depthB);
 
         const elBadge = document.getElementById('extract-karls-bpp-badge');
+        const extManualToggle = document.getElementById('ext-manual-matrix-toggle');
         if (elBadge) {
-            elBadge.textContent = `${totalBpp} bpp (${totalBpp === 9 ? 'Default' : (totalBpp === 0 ? 'Disabled' : 'Custom')})`;
+            if (extManualToggle && !extManualToggle.checked) {
+                elBadge.textContent = '⚡ Auto-Detect';
+            } else {
+                elBadge.textContent = `${totalBpp} bpp (${totalBpp === 9 ? 'Default' : (totalBpp === 0 ? 'Disabled' : 'Custom')})`;
+            }
         }
     }
+
+    document.getElementById('ext-manual-matrix-toggle')?.addEventListener('change', (e) => {
+        const panel = document.getElementById('ext-manual-matrix-panel');
+        if (panel) panel.style.display = e.target.checked ? 'block' : 'none';
+        updateExtractKarlsMatrixStats();
+    });
 
     function syncKarlsMatrixToExtractor() {
         const cfg = getKarlsMatrixConfig();
@@ -1855,7 +1866,8 @@ document.addEventListener('DOMContentLoaded', () => {
         formData.append('roiY', 0);
         formData.append('roiWidth', 0);
         formData.append('roiHeight', 0);
-        formData.append('configJson', JSON.stringify(getExtractKarlsMatrixConfig()));
+        const useManualExtMatrix = document.getElementById('ext-manual-matrix-toggle')?.checked === true;
+        formData.append('configJson', useManualExtMatrix ? JSON.stringify(getExtractKarlsMatrixConfig()) : 'auto');
 
         try {
             const res = await fetch('/api/stego/extract', {
@@ -1884,7 +1896,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     secAes.textContent = 'AUTHENTICATED';
                     secAes.className = 'sec-val verified';
                 }
-                if (secItemDetails) secItemDetails.style.display = 'none';
+                if (secItemDetails) {
+                    const matText = data.detectedMatrix || '';
+                    const roiText = data.detectedRoi ? `${data.detectedRoi.type} (${data.detectedRoi.width}×${data.detectedRoi.height})` : '';
+                    if (matText || roiText) {
+                        secItemDetails.style.display = 'block';
+                        secItemDetails.textContent = [roiText ? `ROI: ${roiText}` : '', matText ? `RGB Matrix: ${matText}` : ''].filter(Boolean).join(' • ');
+                    } else {
+                        secItemDetails.style.display = 'none';
+                    }
+                }
 
                 if (extractSecurityCard) extractSecurityCard.style.display = 'flex';
                 if (extractStatusBadge) {
@@ -5636,7 +5657,9 @@ document.addEventListener('DOMContentLoaded', () => {
             lastResultUrl: null,
             lastResultFilename: '',
             cannyStagesData: null,
-            cannyFinalOverlayBase64: null
+            cannyFinalOverlayBase64: null,
+            detectedAiCoveragePct: null,
+            detectedCannyCoveragePct: null
         };
 
         // DOM References
@@ -6027,6 +6050,8 @@ document.addEventListener('DOMContentLoaded', () => {
             videoEmbedState.singleFrameCapacity = 0;
             videoEmbedState.totalVideoCapacity = 0;
             videoEmbedState.usedIntervalScan = false;
+            videoEmbedState.detectedAiCoveragePct = null;
+            videoEmbedState.detectedCannyCoveragePct = null;
             if (filenameLabel) filenameLabel.textContent = file.name;
             if (filesizeLabel) filesizeLabel.textContent = formatBytes(file.size);
             if (fileInfo) fileInfo.style.display = 'flex';
@@ -6214,13 +6239,13 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('video-roi-h').value = h;
 
             redrawVideoCanvas();
-            updateVideoCapacityBudget();
+            renderVideoBudgetInstantPreview();
         });
 
         vCanvas?.addEventListener('mouseup', () => {
             if (videoEmbedState.isDrawingRoi) {
                 videoEmbedState.isDrawingRoi = false;
-                updateVideoCapacityBudget();
+                updateVideoCapacityBudget(100);
             }
         });
 
@@ -6255,10 +6280,28 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     videoEmbedState.overlayImageObj = null;
                     redrawVideoCanvas();
-                    updateVideoCapacityBudget();
+                    updateVideoCapacityBudget(0);
+                } else if (mode === 'manual') {
+                    videoEmbedState.overlayImageObj = null;
+                    if (vCanvas && (!videoEmbedState.roi.w || !videoEmbedState.roi.h ||
+                        (videoEmbedState.roi.w === vCanvas.width && videoEmbedState.roi.h === vCanvas.height))) {
+                        const dw = Math.max(20, Math.round(vCanvas.width * 0.5));
+                        const dh = Math.max(20, Math.round(vCanvas.height * 0.5));
+                        const dx = Math.round((vCanvas.width - dw) / 2);
+                        const dy = Math.round((vCanvas.height - dh) / 2);
+                        videoEmbedState.roi = { x: dx, y: dy, w: dw, h: dh };
+                        const rx = document.getElementById('video-roi-x'); if (rx) rx.value = dx;
+                        const ry = document.getElementById('video-roi-y'); if (ry) ry.value = dy;
+                        const rw = document.getElementById('video-roi-w'); if (rw) rw.value = dw;
+                        const rh = document.getElementById('video-roi-h'); if (rh) rh.value = dh;
+                    }
+                    redrawVideoCanvas();
+                    updateVideoCapacityBudget(0);
                 } else if (mode === 'ai') {
+                    renderVideoBudgetInstantPreview();
                     document.getElementById('btn-run-video-ai-roi')?.click();
                 } else if (mode === 'grayscale') {
+                    renderVideoBudgetInstantPreview();
                     document.getElementById('btn-run-video-canny-roi')?.click();
                 }
             });
@@ -6281,6 +6324,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const res = await fetch('/api/stego/detect-roi', { method: 'POST', body: fd });
                 const data = await res.json();
                 if (data.success && (data.previewOverlayBase64 || data.maskBase64)) {
+                    if (typeof data.roiCoveragePercent === 'number') {
+                        videoEmbedState.detectedAiCoveragePct = data.roiCoveragePercent;
+                    }
                     if (data.roiWidth > 0 && data.roiHeight > 0) {
                         videoEmbedState.roi = { x: data.roiX, y: data.roiY, w: data.roiWidth, h: data.roiHeight };
                         const rx = document.getElementById('video-roi-x'); if (rx) rx.value = data.roiX;
@@ -6293,17 +6339,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     overlayImg.onload = () => {
                         videoEmbedState.overlayImageObj = overlayImg;
                         redrawVideoCanvas();
-                        updateVideoCapacityBudget();
+                        updateVideoCapacityBudget(0);
                         if (videoAiStatus) videoAiStatus.textContent = `Detected (${data.roiCoveragePercent || 35}%)`;
                         showToast(`AI Silhouette Detected! (${data.roiCoveragePercent || 35}% coverage)`, 'success');
                     };
                     overlayImg.src = overlaySrc;
                 } else {
+                    videoEmbedState.detectedAiCoveragePct = 0;
+                    videoEmbedState.overlayImageObj = null;
+                    redrawVideoCanvas();
+                    updateVideoCapacityBudget(0);
                     if (videoAiStatus) videoAiStatus.textContent = data.errorMessage || 'No Human Silhouette Detected';
                     showToast(data.errorMessage || 'No human or object detected in reference frame.', 'info');
                 }
             } catch (err) {
                 if (videoAiStatus) videoAiStatus.textContent = 'AI Detection Error';
+                updateVideoCapacityBudget(0);
                 showToast('AI Detection Error: ' + err.message, 'error');
             } finally {
                 btnRunVideoAi.disabled = false;
@@ -6348,20 +6399,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 const res = await fetch('/api/stego/detect-canny-roi', { method: 'POST', body: fd });
                 const data = await res.json();
                 if (data.success) {
+                    if (typeof data.roiCoveragePercent === 'number') {
+                        videoEmbedState.detectedCannyCoveragePct = data.roiCoveragePercent;
+                    }
                     renderVideoCannyPipelineStages(data);
                     if (data.previewOverlayBase64) {
                         const overlayImg = new Image();
                         overlayImg.onload = () => {
                             videoEmbedState.overlayImageObj = overlayImg;
                             redrawVideoCanvas();
-                            updateVideoCapacityBudget();
+                            updateVideoCapacityBudget(0);
                             if (videoCannyStatus) videoCannyStatus.textContent = `Edges Extracted (${data.roiCoveragePercent || 15}%)`;
                         };
                         overlayImg.src = data.previewOverlayBase64;
+                    } else {
+                        updateVideoCapacityBudget(0);
                     }
+                } else {
+                    updateVideoCapacityBudget(0);
                 }
             } catch {
                 if (videoCannyStatus) videoCannyStatus.textContent = 'Canny Error';
+                updateVideoCapacityBudget(0);
             } finally {
                 btnRunVideoCanny.disabled = false;
             }
@@ -6628,7 +6687,8 @@ document.addEventListener('DOMContentLoaded', () => {
         let videoCapDebounceTimer = null;
         let videoCapRequestSeq = 0;
         let videoCapAbortController = null;
-        function updateVideoCapacityBudget(debounceMsOverride = null) {
+
+        function computeVideoBudgetEstimate() {
             const text = messageInput?.value || '';
             const textBytes = text ? new TextEncoder().encode(text).length : 0;
             const logoBytes = videoEmbedState.logoFile ? videoEmbedState.logoFile.size : 0;
@@ -6638,26 +6698,70 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const cfg = getVideoKarlsConfig();
             const totalBpp = cfg.BitsR.length + cfg.BitsG.length + cfg.BitsB.length;
-            const framePixels = (videoEmbedState.videoWidth > 0 && videoEmbedState.videoHeight > 0)
-                ? (videoEmbedState.videoWidth * videoEmbedState.videoHeight)
-                : 0;
+            const w = videoEmbedState.videoWidth || vCanvas?.width || 0;
+            const h = videoEmbedState.videoHeight || vCanvas?.height || 0;
+            const framePixels = (w > 0 && h > 0) ? (w * h) : 0;
 
             const roiMode = document.querySelector('input[name="video-embed-roi-mode"]:checked')?.value || 'full';
             let roiPixels = framePixels;
-            if (roiMode === 'manual' && videoEmbedState.roi.w > 0 && videoEmbedState.roi.h > 0) {
-                roiPixels = videoEmbedState.roi.w * videoEmbedState.roi.h;
+            if (roiMode === 'manual') {
+                const rw = Math.max(0, videoEmbedState.roi.w || 0);
+                const rh = Math.max(0, videoEmbedState.roi.h || 0);
+                roiPixels = rw > 0 && rh > 0 ? Math.min(framePixels, rw * rh) : 0;
             } else if (roiMode === 'ai') {
-                roiPixels = Math.floor(framePixels * 0.35);
+                const pct = typeof videoEmbedState.detectedAiCoveragePct === 'number'
+                    ? videoEmbedState.detectedAiCoveragePct
+                    : 35;
+                roiPixels = Math.floor(framePixels * (pct / 100));
             } else if (roiMode === 'grayscale') {
-                roiPixels = Math.floor(framePixels * 0.15);
+                const pct = typeof videoEmbedState.detectedCannyCoveragePct === 'number'
+                    ? videoEmbedState.detectedCannyCoveragePct
+                    : 15;
+                roiPixels = Math.floor(framePixels * (pct / 100));
             }
 
-            const estimatedSingleFrameCap = Math.max(0, Math.floor((roiPixels * totalBpp) / 8) - 12);
+            // Approximate KARLS skip ratio (~80% active pixels) + border beacon overhead
+            const estimatedSingleFrameCap = roiPixels > 0
+                ? Math.max(0, Math.floor((roiPixels * 0.78 * totalBpp) / 8) - 12)
+                : 0;
             const frameInterval = getSelectedFrameInterval();
             const injectedFrames = videoEmbedState.videoTotalFrames > 0
                 ? Math.max(1, Math.ceil(videoEmbedState.videoTotalFrames / frameInterval))
                 : 1;
             const estimatedTotalVideoCap = estimatedSingleFrameCap * injectedFrames;
+            const estCovPct = framePixels > 0 ? (roiPixels / framePixels) * 100 : 100;
+
+            return {
+                textBytes, logoBytes, overheadBytes, totalBytes,
+                cfg, framePixels, roiMode, roiPixels,
+                estimatedSingleFrameCap, frameInterval, injectedFrames,
+                estimatedTotalVideoCap, estCovPct
+            };
+        }
+
+        function renderVideoBudgetInstantPreview() {
+            const est = computeVideoBudgetEstimate();
+            renderBudgetNumbers(
+                est.totalBytes,
+                est.textBytes,
+                est.logoBytes,
+                est.overheadBytes,
+                est.estimatedSingleFrameCap,
+                est.estimatedTotalVideoCap,
+                est.roiPixels,
+                est.framePixels,
+                { roiCoveragePercent: est.estCovPct, usedIntervalScan: false }
+            );
+        }
+
+        function updateVideoCapacityBudget(debounceMsOverride = null) {
+            const est = computeVideoBudgetEstimate();
+            const {
+                textBytes, logoBytes, overheadBytes, totalBytes,
+                cfg, framePixels, roiMode, roiPixels,
+                estimatedSingleFrameCap, frameInterval, injectedFrames,
+                estimatedTotalVideoCap, estCovPct
+            } = est;
 
             const roiX = videoEmbedState.roi.x || 0;
             const roiY = videoEmbedState.roi.y || 0;
@@ -6699,8 +6803,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
+            // Always render instant client-side ROI capacity immediately so UI never stays at 0 Bytes while scanning
+            renderBudgetNumbers(
+                totalBytes, textBytes, logoBytes, overheadBytes,
+                estimatedSingleFrameCap, estimatedTotalVideoCap,
+                roiPixels, framePixels,
+                { roiCoveragePercent: estCovPct, usedIntervalScan: false }
+            );
+
             if (!videoEmbedState.videoFile) {
-                renderBudgetNumbers(totalBytes, textBytes, logoBytes, overheadBytes, estimatedSingleFrameCap, estimatedTotalVideoCap, roiPixels, framePixels);
                 return;
             }
 
@@ -6719,7 +6830,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (s3ScanNote) {
                 s3ScanNote.style.display = 'block';
-                s3ScanNote.textContent = `⏳ Scanning all selected frames (interval=${frameInterval}) to locate minimum valid frame capacity...`;
+                s3ScanNote.textContent = `⏳ Scanning sampled frames (interval=${frameInterval}) for exact minimum capacity...`;
             }
 
             const delayMs = typeof debounceMsOverride === 'number' ? debounceMsOverride : 220;
@@ -6733,8 +6844,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else if (videoEmbedState.referenceFrameFile) {
                         fd.append('frameImage', videoEmbedState.referenceFrameFile);
                     }
-                    fd.append('width', videoEmbedState.videoWidth || 640);
-                    fd.append('height', videoEmbedState.videoHeight || 480);
+                    fd.append('width', videoEmbedState.videoWidth || vCanvas?.width || 640);
+                    fd.append('height', videoEmbedState.videoHeight || vCanvas?.height || 480);
                     fd.append('totalFrames', videoEmbedState.videoTotalFrames || 0);
                     fd.append('frameInterval', frameInterval);
                     fd.append('roiMode', roiMode);
@@ -6751,56 +6862,64 @@ document.addEventListener('DOMContentLoaded', () => {
                         signal: videoCapAbortController.signal
                     });
                     if (reqSeq !== videoCapRequestSeq) return;
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (reqSeq !== videoCapRequestSeq) return;
-                        if (data.success) {
-                            const singleCap = data.singleFrameCapacityBytes ?? data.frameCapacityBytes ?? estimatedSingleFrameCap;
-                            const totCap = data.totalVideoCapacityBytes ?? estimatedTotalVideoCap;
-                            const covPct = data.roiCoveragePercent ?? 100;
-                            videoEmbedState.singleFrameCapacity = singleCap;
-                            videoEmbedState.totalVideoCapacity = totCap;
-                            videoEmbedState.roiCoveragePercent = covPct;
-                            videoEmbedState.minFrameIndex = data.minFrameIndex ?? 0;
-                            videoEmbedState.maxFrameCapacity = data.maxFrameCapacityBytes ?? singleCap;
-                            videoEmbedState.maxFrameIndex = data.maxFrameIndex ?? 0;
-                            videoEmbedState.validEmbeddedFrames = data.validEmbeddedFrames ?? injectedFrames;
-                            videoEmbedState.skippedEmptyFrames = data.skippedEmptyFrames ?? 0;
-                            videoEmbedState.usedIntervalScan = !!data.usedIntervalScan;
-                            videoEmbedState.lastCapacitySignature = capSig;
+                    const rawText = await res.text();
+                    const data = rawText ? (() => { try { return JSON.parse(rawText); } catch { return null; } })() : null;
+                    if (reqSeq !== videoCapRequestSeq) return;
 
-                            // Re-read latest text/logo sizes in case user edited text while scan ran
-                            const curText = messageInput?.value || '';
-                            const curTextBytes = curText ? new TextEncoder().encode(curText).length : 0;
-                            const curLogoBytes = videoEmbedState.logoFile ? videoEmbedState.logoFile.size : 0;
-                            const curHasPayload = curTextBytes > 0 || curLogoBytes > 0;
-                            const curOverhead = curHasPayload ? (curLogoBytes > 0 ? 94 : 86) : 0;
-                            const curTotalBytes = curHasPayload ? (curTextBytes + curLogoBytes + curOverhead) : 0;
+                    if (res.ok && data && data.success) {
+                        const singleCap = data.singleFrameCapacityBytes ?? data.frameCapacityBytes ?? estimatedSingleFrameCap;
+                        const totCap = data.totalVideoCapacityBytes ?? estimatedTotalVideoCap;
+                        const covPct = data.roiCoveragePercent ?? 100;
+                        videoEmbedState.singleFrameCapacity = singleCap;
+                        videoEmbedState.totalVideoCapacity = totCap;
+                        videoEmbedState.roiCoveragePercent = covPct;
+                        videoEmbedState.minFrameIndex = data.minFrameIndex ?? 0;
+                        videoEmbedState.maxFrameCapacity = data.maxFrameCapacityBytes ?? singleCap;
+                        videoEmbedState.maxFrameIndex = data.maxFrameIndex ?? 0;
+                        videoEmbedState.validEmbeddedFrames = data.validEmbeddedFrames ?? injectedFrames;
+                        videoEmbedState.skippedEmptyFrames = data.skippedEmptyFrames ?? 0;
+                        videoEmbedState.usedIntervalScan = !!data.usedIntervalScan;
+                        videoEmbedState.lastCapacitySignature = capSig;
 
-                            renderBudgetNumbers(
-                                curTotalBytes,
-                                curTextBytes,
-                                curLogoBytes,
-                                curOverhead,
-                                singleCap,
-                                totCap,
-                                Math.round(framePixels * (covPct / 100)),
-                                framePixels,
-                                {
-                                    minFrameIndex: videoEmbedState.minFrameIndex,
-                                    maxFrameCapacity: videoEmbedState.maxFrameCapacity,
-                                    maxFrameIndex: videoEmbedState.maxFrameIndex,
-                                    validEmbeddedFrames: videoEmbedState.validEmbeddedFrames,
-                                    skippedEmptyFrames: videoEmbedState.skippedEmptyFrames,
-                                    usedIntervalScan: videoEmbedState.usedIntervalScan,
-                                    roiCoveragePercent: covPct
-                                }
-                            );
+                        // Re-read latest text/logo sizes in case user edited text while scan ran
+                        const curText = messageInput?.value || '';
+                        const curTextBytes = curText ? new TextEncoder().encode(curText).length : 0;
+                        const curLogoBytes = videoEmbedState.logoFile ? videoEmbedState.logoFile.size : 0;
+                        const curHasPayload = curTextBytes > 0 || curLogoBytes > 0;
+                        const curOverhead = curHasPayload ? (curLogoBytes > 0 ? 94 : 86) : 0;
+                        const curTotalBytes = curHasPayload ? (curTextBytes + curLogoBytes + curOverhead) : 0;
+
+                        renderBudgetNumbers(
+                            curTotalBytes,
+                            curTextBytes,
+                            curLogoBytes,
+                            curOverhead,
+                            singleCap,
+                            totCap,
+                            Math.round(framePixels * (covPct / 100)),
+                            framePixels,
+                            {
+                                minFrameIndex: videoEmbedState.minFrameIndex,
+                                maxFrameCapacity: videoEmbedState.maxFrameCapacity,
+                                maxFrameIndex: videoEmbedState.maxFrameIndex,
+                                validEmbeddedFrames: videoEmbedState.validEmbeddedFrames,
+                                skippedEmptyFrames: videoEmbedState.skippedEmptyFrames,
+                                usedIntervalScan: videoEmbedState.usedIntervalScan,
+                                roiCoveragePercent: covPct
+                            }
+                        );
+                    } else {
+                        // Do not leave badge stuck at "Scanning..." if backend returned error or non-JSON
+                        renderVideoBudgetInstantPreview();
+                        if (s3ScanNote) {
+                            s3ScanNote.style.display = 'block';
+                            s3ScanNote.textContent = `ℹ️ Showing live ROI estimate (${data?.errorMessage || `HTTP ${res.status}`}).`;
                         }
                     }
                 } catch (err) {
                     if (err?.name !== 'AbortError') {
                         console.warn('Video capacity check failed:', err);
+                        renderVideoBudgetInstantPreview();
                     }
                 }
             }, delayMs);
@@ -6947,43 +7066,71 @@ document.addEventListener('DOMContentLoaded', () => {
             const password = pwdInput?.value || '';
             const karlsConfigJson = JSON.stringify(getVideoKarlsConfig());
 
-            const formData = new FormData();
-            formData.append('videoFile', videoEmbedState.videoFile);
-            formData.append('video', videoEmbedState.videoFile);
-            formData.append('password', password);
-            formData.append('message', message);
-            formData.append('secretMessage', message);
-            formData.append('roiMode', roiMode);
-            formData.append('roiX', videoEmbedState.roi.x || 0);
-            formData.append('roiY', videoEmbedState.roi.y || 0);
-            formData.append('roiWidth', videoEmbedState.roi.w || 0);
-            formData.append('roiHeight', videoEmbedState.roi.h || 0);
-            formData.append('roiW', videoEmbedState.roi.w || 0);
-            formData.append('roiH', videoEmbedState.roi.h || 0);
-            if (videoEmbedState.logoFile) {
-                formData.append('logoFile', videoEmbedState.logoFile);
-                formData.append('logoImage', videoEmbedState.logoFile);
-            }
-            formData.append('configJson', karlsConfigJson);
-            formData.append('karlsConfig', karlsConfigJson);
-            formData.append('frameInterval', frameInterval);
-            formData.append('outputFormat', outputFormat);
-            formData.append('preserveAudio', preserveAudio ? 'true' : 'false');
-            if (videoEmbedState.videoSessionId) {
-                formData.append('videoSessionId', videoEmbedState.videoSessionId);
-            }
+            const buildEmbedFormData = (includeVideoBlob) => {
+                const fd = new FormData();
+                if (includeVideoBlob) {
+                    fd.append('videoFile', videoEmbedState.videoFile);
+                }
+                if (videoEmbedState.videoFile?.name) {
+                    fd.append('originalFileName', videoEmbedState.videoFile.name);
+                }
+                fd.append('password', password);
+                fd.append('message', message);
+                fd.append('secretMessage', message);
+                fd.append('roiMode', roiMode);
+                fd.append('roiX', videoEmbedState.roi.x || 0);
+                fd.append('roiY', videoEmbedState.roi.y || 0);
+                fd.append('roiWidth', videoEmbedState.roi.w || 0);
+                fd.append('roiHeight', videoEmbedState.roi.h || 0);
+                fd.append('roiW', videoEmbedState.roi.w || 0);
+                fd.append('roiH', videoEmbedState.roi.h || 0);
+                if (videoEmbedState.logoFile) {
+                    fd.append('logoFile', videoEmbedState.logoFile);
+                    fd.append('logoImage', videoEmbedState.logoFile);
+                }
+                fd.append('configJson', karlsConfigJson);
+                fd.append('karlsConfig', karlsConfigJson);
+                fd.append('frameInterval', frameInterval);
+                fd.append('outputFormat', outputFormat);
+                fd.append('preserveAudio', preserveAudio ? 'true' : 'false');
+                if (videoEmbedState.videoSessionId) {
+                    fd.append('videoSessionId', videoEmbedState.videoSessionId);
+                }
+                return fd;
+            };
 
             btnExecuteEmbed.disabled = true;
             btnExecuteEmbed.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> ⏳ Embedding Secret Video Stream...';
 
             try {
-                const res = await fetch('/api/videoid/embed-secret-video', {
+                const parseJsonSafe = async (response) => {
+                    const txt = await response.text();
+                    if (!txt) return null;
+                    try { return JSON.parse(txt); } catch { return null; }
+                };
+
+                const useSessionOnly = !!videoEmbedState.videoSessionId;
+                let res = await fetch('/api/videoid/embed-secret-video', {
                     method: 'POST',
-                    body: formData
+                    body: buildEmbedFormData(!useSessionOnly)
                 });
-                const data = await res.json();
+                let data = await parseJsonSafe(res);
+
+                // Auto-retry once with full videoFile upload if server-side session expired or older backend requires videoFile
+                if (useSessionOnly && (!res.ok || !data || (!data.success && /session expired|no carrier video|videoFile/i.test(data.errorMessage || JSON.stringify(data.errors || ''))))) {
+                    res = await fetch('/api/videoid/embed-secret-video', {
+                        method: 'POST',
+                        body: buildEmbedFormData(true)
+                    });
+                    data = await parseJsonSafe(res);
+                }
+
+                if (!data) {
+                    throw new Error(`Server returned HTTP ${res.status} (${res.statusText || 'empty response'}).`);
+                }
                 if (!res.ok || !data.success) {
-                    throw new Error(data.errorMessage || data.message || 'Video embedding failed.');
+                    const validationMsg = data.errors ? Object.values(data.errors).flat().join(' ') : '';
+                    throw new Error(data.errorMessage || data.message || validationMsg || data.title || 'Video embedding failed.');
                 }
 
                 const dlUrl = data.stegoVideoUrl || data.downloadUrl;
@@ -7142,6 +7289,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const metaRoiType = document.getElementById('vextract-meta-roi-type');
         const metaFrame = document.getElementById('vextract-meta-frame');
         const metaCoords = document.getElementById('vextract-meta-coords');
+        const metaMatrix = document.getElementById('vextract-meta-matrix');
 
         async function loadVideoFile(file) {
             if (!file) return;
@@ -7257,8 +7405,21 @@ document.addEventListener('DOMContentLoaded', () => {
             const dg = document.getElementById('vext-karls-depth-g'); if (dg) dg.textContent = `${gDepth} bpp`;
             const db = document.getElementById('vext-karls-depth-b'); if (db) db.textContent = `${bDepth} bpp`;
             const badge = document.getElementById('vextract-karls-bpp-badge');
-            if (badge) badge.textContent = `${totalBpp} bpp (${totalBpp === 9 ? 'Default' : 'Custom'})`;
+            const vextManualToggle = document.getElementById('vext-manual-matrix-toggle');
+            if (badge) {
+                if (vextManualToggle && !vextManualToggle.checked) {
+                    badge.textContent = '⚡ Auto-Detect';
+                } else {
+                    badge.textContent = `${totalBpp} bpp (${totalBpp === 9 ? 'Default' : 'Custom'})`;
+                }
+            }
         }
+
+        document.getElementById('vext-manual-matrix-toggle')?.addEventListener('change', (e) => {
+            const panel = document.getElementById('vext-manual-matrix-panel');
+            if (panel) panel.style.display = e.target.checked ? 'block' : 'none';
+            updateVextractKarlsStats();
+        });
 
         function applyVextractKarlsPreset(presetName) {
             document.querySelectorAll('.vext-karls-preset-btn').forEach(btn => {
@@ -7379,7 +7540,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 fd.append('roiY', ry);
                 fd.append('roiWidth', rw);
                 fd.append('roiHeight', rh);
-                const karlsCfg = JSON.stringify(getVextractKarlsMatrixConfig());
+                const useManualVextMatrix = document.getElementById('vext-manual-matrix-toggle')?.checked === true;
+                const karlsCfg = useManualVextMatrix ? JSON.stringify(getVextractKarlsMatrixConfig()) : 'auto';
                 fd.append('configJson', karlsCfg);
 
                 const res = await fetch('/api/videoid/extract-secret-video', {
@@ -7416,6 +7578,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else {
                         metaCoords.textContent = 'Global / Beacon';
                     }
+                }
+                if (metaMatrix) {
+                    metaMatrix.textContent = data.detectedMatrix || 'Auto-Detected';
                 }
 
                 if (data.hasLogo && data.logoBase64) {

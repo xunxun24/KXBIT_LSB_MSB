@@ -36,15 +36,56 @@ namespace FypKarls.Workflows
             public bool IntegrityVerified { get; set; }
             /// <summary>Automatically detected ROI border metadata (if discovered).</summary>
             public RoiBorderInfo? DetectedRoi { get; set; }
+            /// <summary>Automatically detected or applied KARLS RGB bit-plane matrix.</summary>
+            public CustomLsbConfig? DetectedConfig { get; set; }
+        }
+
+        private static readonly CustomLsbConfig?[] LegacyAutoConfigs =
+        {
+            null,
+            new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = true, BitsR = new() { 0 }, BitsG = new() { 0 }, BitsB = new() { 0 } },
+            new CustomLsbConfig { EnableR = true, EnableG = false, EnableB = true, BitsR = new() { 0, 1, 2 }, BitsG = new(), BitsB = new() { 0, 1, 2 } },
+            new CustomLsbConfig { EnableR = false, EnableG = false, EnableB = true, BitsR = new(), BitsG = new(), BitsB = new() { 0, 1, 2 } },
+            new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = true, BitsR = new() { 0, 1 }, BitsG = new() { 0, 1 }, BitsB = new() { 0, 1 } }
+        };
+
+        private static bool TryMatchMagic(PixelEngine image, RoiMask mask, byte[] embeddingKey, string password, CustomLsbConfig? explicitCfg, bool autoDetectMatrix, out CustomLsbConfig? matchedCfg)
+        {
+            if (explicitCfg != null || !autoDetectMatrix)
+            {
+                matchedCfg = explicitCfg;
+                try
+                {
+                    byte[] testMagic = KarlsExtractor.Extract(image, mask, embeddingKey, 5, explicitCfg);
+                    return testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS";
+                }
+                catch { return false; }
+            }
+
+            foreach (var cand in LegacyAutoConfigs)
+            {
+                try
+                {
+                    byte[] testMagic = KarlsExtractor.Extract(image, mask, embeddingKey, 5, cand);
+                    if (testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS")
+                    {
+                        matchedCfg = cand;
+                        return true;
+                    }
+                }
+                catch { }
+            }
+            matchedCfg = null;
+            return false;
         }
 
         /// <summary>
         /// Executes blind in-memory extraction on a PixelEngine without requiring prior ROI knowledge.
-        /// Automatically detects the ROI from the embedded invisible border beacon!
+        /// Automatically detects the ROI and RGB bit-plane matrix from the embedded invisible border beacon!
         /// </summary>
-        public static ExtractResult Execute(PixelEngine stegoImage, string password, int totalPayloadBytes = 0, CustomLsbConfig? customConfig = null)
+        public static ExtractResult Execute(PixelEngine stegoImage, string password, int totalPayloadBytes = 0, CustomLsbConfig? customConfig = null, bool autoDetectMatrix = false)
         {
-            return Execute(stegoImage, null, password, totalPayloadBytes, customConfig);
+            return Execute(stegoImage, null, password, totalPayloadBytes, customConfig, autoDetectMatrix);
         }
 
         /// <summary>
@@ -55,9 +96,10 @@ namespace FypKarls.Workflows
         /// <param name="password">User passphrase.</param>
         /// <param name="totalPayloadBytes">Optional explicit byte count, or 0 to dynamically parse.</param>
         /// <param name="customConfig">Optional custom bit-plane and channel matrix constraints.</param>
+        /// <param name="autoDetectMatrix">When customConfig is null, automatically probes legacy RGB presets if no v2 matrix beacon is present.</param>
         /// <returns>ExtractResult instance.</returns>
         public static ExtractResult Execute(PixelEngine stegoImage, RoiMask? roi,
-            string password, int totalPayloadBytes = 0, CustomLsbConfig? customConfig = null)
+            string password, int totalPayloadBytes = 0, CustomLsbConfig? customConfig = null, bool autoDetectMatrix = false)
         {
             try
             {
@@ -70,9 +112,10 @@ namespace FypKarls.Workflows
                     password,
                     Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
 
-                // Step 0: Resolve ROI — Multi-Stage Discovery (Border Beacon -> AI Silhouette -> Full Frame)
+                // Step 0: Resolve ROI & Bit-Plane Matrix — Multi-Stage Discovery (Border Beacon -> AI Silhouette -> Canny -> Full Frame)
                 RoiMask? activeExtractionMask = null;
                 RoiBorderInfo? detectedInfo = null;
+                CustomLsbConfig? effectiveConfig = customConfig;
 
                 if (roi != null)
                 {
@@ -85,59 +128,87 @@ namespace FypKarls.Workflows
                         {
                             activeExtractionMask = coreRoi;
                             detectedInfo = borderInfo;
+                            if (effectiveConfig == null)
+                            {
+                                if (borderInfo.HasBeaconMatrix)
+                                {
+                                    effectiveConfig = borderInfo.DetectedMatrix;
+                                }
+                                else if (autoDetectMatrix)
+                                {
+                                    TryMatchMagic(stegoImage, coreRoi, embeddingKey, password, null, true, out effectiveConfig);
+                                }
+                            }
                         }
                         else
                         {
-                            // Test if core mask matches KARLS magic
                             var directCore = RoiBorderMarker.GetCoreMask(stegoImage.Width, stegoImage.Height, minX, minY, rw, rh);
-                            try
+                            if (TryMatchMagic(stegoImage, directCore, embeddingKey, password, effectiveConfig, autoDetectMatrix, out var matchedDirect))
                             {
-                                byte[] testCore = KarlsExtractor.Extract(stegoImage, directCore, embeddingKey, 5, customConfig);
-                                if (testCore.Length == 5 && Encoding.ASCII.GetString(testCore) == "KARLS")
-                                {
-                                    activeExtractionMask = directCore;
-                                    detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh };
-                                }
+                                activeExtractionMask = directCore;
+                                effectiveConfig = matchedDirect;
+                                detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh, DetectedMatrix = matchedDirect };
                             }
-                            catch { }
 
                             if (activeExtractionMask == null)
                             {
+                                TryMatchMagic(stegoImage, roi, embeddingKey, password, effectiveConfig, autoDetectMatrix, out var matchedFull);
                                 activeExtractionMask = roi;
-                                detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh };
+                                effectiveConfig = matchedFull ?? effectiveConfig;
+                                detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh, DetectedMatrix = effectiveConfig };
                             }
                         }
                     }
                     else
                     {
-                        // AI Detection / Grayscale Edge: test coreRoi first (border marked), fallback to full roi
-                        var (coreRoi, _) = RoiBorderMarker.SeparateBorderAndCore(roi);
-                        try
+                        // AI Detection / Grayscale Edge: check border beacon matrix extension first, then test coreRoi/full roi
+                        var (coreRoi, borderPixels) = RoiBorderMarker.SeparateBorderAndCore(roi);
+                        borderPixels.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
+                        CustomLsbConfig? silBeaconMatrix = null;
+                        bool silHasBeaconMatrix = false;
+                        if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, borderPixels, password, out var silInfo) && silInfo != null)
                         {
-                            byte[] testCore = KarlsExtractor.Extract(stegoImage, coreRoi, embeddingKey, 5, customConfig);
-                            if (testCore.Length == 5 && Encoding.ASCII.GetString(testCore) == "KARLS")
-                            {
-                                activeExtractionMask = coreRoi;
-                                detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh };
-                            }
+                            silHasBeaconMatrix = silInfo.HasBeaconMatrix;
+                            silBeaconMatrix = silInfo.DetectedMatrix;
                         }
-                        catch { }
+
+                        var silProbeCfg = effectiveConfig ?? silBeaconMatrix;
+                        bool silAllowLegacy = effectiveConfig == null && !silHasBeaconMatrix && autoDetectMatrix;
+                        if (TryMatchMagic(stegoImage, coreRoi, embeddingKey, password, silProbeCfg, silAllowLegacy, out var matchedCore))
+                        {
+                            activeExtractionMask = coreRoi;
+                            effectiveConfig = matchedCore;
+                            detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh, HasBeaconMatrix = silHasBeaconMatrix, DetectedMatrix = matchedCore };
+                        }
 
                         if (activeExtractionMask == null)
                         {
+                            TryMatchMagic(stegoImage, roi, embeddingKey, password, silProbeCfg, silAllowLegacy, out var matchedRoi);
                             activeExtractionMask = roi;
-                            detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh };
+                            effectiveConfig = matchedRoi ?? silProbeCfg;
+                            detectedInfo = new RoiBorderInfo { Type = detectedType, X = minX, Y = minY, Width = rw, Height = rh, HasBeaconMatrix = silHasBeaconMatrix, DetectedMatrix = effectiveConfig };
                         }
                     }
                 }
                 else
                 {
                     // Auto-Detect:
-                    // Stage 1: Probe Manual Box / Full Frame perimeter beacon
-                    if (RoiBorderMarker.TryDetectBorder(stegoImage, password, out var borderInfo, out _, out var coreRoi) && coreRoi != null)
+                    // Stage 1: Probe Manual Box / Full Frame perimeter beacon (also recovers arbitrary 9-bit RGB matrix in O(1))
+                    if (RoiBorderMarker.TryDetectBorder(stegoImage, password, out var borderInfo, out _, out var coreRoi) && coreRoi != null && borderInfo != null)
                     {
                         activeExtractionMask = coreRoi;
                         detectedInfo = borderInfo;
+                        if (effectiveConfig == null)
+                        {
+                            if (borderInfo.HasBeaconMatrix)
+                            {
+                                effectiveConfig = borderInfo.DetectedMatrix;
+                            }
+                            else if (autoDetectMatrix)
+                            {
+                                TryMatchMagic(stegoImage, coreRoi, embeddingKey, password, null, true, out effectiveConfig);
+                            }
+                        }
                     }
                     else
                     {
@@ -156,25 +227,31 @@ namespace FypKarls.Workflows
                                 var aiMask = generator.GenerateMask(stegoImage);
                                 if (aiMask.EligiblePixelCount > 50)
                                 {
-                                    // 1. Probe AI Core (Border marked)
-                                    var (aiCore, _) = RoiBorderMarker.SeparateBorderAndCore(aiMask);
-                                    byte[] testMagic = KarlsExtractor.Extract(stegoImage, aiCore, embeddingKey, 5, customConfig);
-                                    if (testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS")
+                                    var (aiCore, aiBorder) = RoiBorderMarker.SeparateBorderAndCore(aiMask);
+                                    aiBorder.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
+                                    CustomLsbConfig? beaconMatrix = null;
+                                    bool hasBeaconMatrix = false;
+                                    if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, aiBorder, password, out var aiBeacon) && aiBeacon != null)
+                                    {
+                                        hasBeaconMatrix = aiBeacon.HasBeaconMatrix;
+                                        beaconMatrix = aiBeacon.DetectedMatrix;
+                                    }
+
+                                    var probeCfg = effectiveConfig ?? beaconMatrix;
+                                    bool allowLegacyProbe = effectiveConfig == null && !hasBeaconMatrix && autoDetectMatrix;
+                                    if (TryMatchMagic(stegoImage, aiCore, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedAiCore))
                                     {
                                         activeExtractionMask = aiCore;
+                                        effectiveConfig = matchedAiCore;
                                         RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
-                                        detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah };
+                                        detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedAiCore };
                                     }
-                                    else
+                                    else if (TryMatchMagic(stegoImage, aiMask, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedAiMask))
                                     {
-                                        // 2. Probe Direct AI Mask (if legacy stego without border marker)
-                                        testMagic = KarlsExtractor.Extract(stegoImage, aiMask, embeddingKey, 5, customConfig);
-                                        if (testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS")
-                                        {
-                                            activeExtractionMask = aiMask;
-                                            RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
-                                            detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah };
-                                        }
+                                        activeExtractionMask = aiMask;
+                                        effectiveConfig = matchedAiMask;
+                                        RoiBorderMarker.AnalyzeRoi(aiMask, out int ax, out int ay, out int aw, out int ah, out _);
+                                        detectedInfo = new RoiBorderInfo { Type = RoiType.AiDetection, X = ax, Y = ay, Width = aw, Height = ah, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedAiMask };
                                     }
                                 }
                             }
@@ -189,25 +266,31 @@ namespace FypKarls.Workflows
                                 var cannyMask = GrayscaleCannyRoiGenerator.GenerateMask(stegoImage);
                                 if (cannyMask.EligiblePixelCount > 50)
                                 {
-                                    // 1. Probe Canny Core (Border marked)
-                                    var (cannyCore, _) = RoiBorderMarker.SeparateBorderAndCore(cannyMask);
-                                    byte[] testMagic = KarlsExtractor.Extract(stegoImage, cannyCore, embeddingKey, 5, customConfig);
-                                    if (testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS")
+                                    var (cannyCore, cannyBorder) = RoiBorderMarker.SeparateBorderAndCore(cannyMask);
+                                    cannyBorder.Sort((a, b) => a.y != b.y ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x));
+                                    CustomLsbConfig? beaconMatrix = null;
+                                    bool hasBeaconMatrix = false;
+                                    if (effectiveConfig == null && RoiBorderMarker.TryReadBeaconAndMatrixFromBorder(stegoImage, cannyBorder, password, out var cannyBeacon) && cannyBeacon != null)
+                                    {
+                                        hasBeaconMatrix = cannyBeacon.HasBeaconMatrix;
+                                        beaconMatrix = cannyBeacon.DetectedMatrix;
+                                    }
+
+                                    var probeCfg = effectiveConfig ?? beaconMatrix;
+                                    bool allowLegacyProbe = effectiveConfig == null && !hasBeaconMatrix && autoDetectMatrix;
+                                    if (TryMatchMagic(stegoImage, cannyCore, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedCannyCore))
                                     {
                                         activeExtractionMask = cannyCore;
+                                        effectiveConfig = matchedCannyCore;
                                         RoiBorderMarker.AnalyzeRoi(cannyMask, out int cx, out int cy, out int cw, out int ch, out _);
-                                        detectedInfo = new RoiBorderInfo { Type = RoiType.GrayscaleEdge, X = cx, Y = cy, Width = cw, Height = ch };
+                                        detectedInfo = new RoiBorderInfo { Type = RoiType.GrayscaleEdge, X = cx, Y = cy, Width = cw, Height = ch, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedCannyCore };
                                     }
-                                    else
+                                    else if (TryMatchMagic(stegoImage, cannyMask, embeddingKey, password, probeCfg, allowLegacyProbe, out var matchedCannyMask))
                                     {
-                                        // 2. Probe Direct Canny Mask
-                                        testMagic = KarlsExtractor.Extract(stegoImage, cannyMask, embeddingKey, 5, customConfig);
-                                        if (testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS")
-                                        {
-                                            activeExtractionMask = cannyMask;
-                                            RoiBorderMarker.AnalyzeRoi(cannyMask, out int cx, out int cy, out int cw, out int ch, out _);
-                                            detectedInfo = new RoiBorderInfo { Type = RoiType.GrayscaleEdge, X = cx, Y = cy, Width = cw, Height = ch };
-                                        }
+                                        activeExtractionMask = cannyMask;
+                                        effectiveConfig = matchedCannyMask;
+                                        RoiBorderMarker.AnalyzeRoi(cannyMask, out int cx, out int cy, out int cw, out int ch, out _);
+                                        detectedInfo = new RoiBorderInfo { Type = RoiType.GrayscaleEdge, X = cx, Y = cy, Width = cw, Height = ch, HasBeaconMatrix = hasBeaconMatrix, DetectedMatrix = matchedCannyMask };
                                     }
                                 }
                             }
@@ -219,29 +302,25 @@ namespace FypKarls.Workflows
                         {
                             var fullMask = new RoiMask(stegoImage.Width, stegoImage.Height);
                             fullMask.SetAll(true);
-                            try
+                            if (TryMatchMagic(stegoImage, fullMask, embeddingKey, password, effectiveConfig, autoDetectMatrix, out var matchedFull))
                             {
-                                byte[] testMagic = KarlsExtractor.Extract(stegoImage, fullMask, embeddingKey, 5, customConfig);
-                                if (testMagic.Length == 5 && Encoding.ASCII.GetString(testMagic) == "KARLS")
-                                {
-                                    activeExtractionMask = fullMask;
-                                    detectedInfo = new RoiBorderInfo { Type = RoiType.Full, X = 0, Y = 0, Width = stegoImage.Width, Height = stegoImage.Height };
-                                }
+                                activeExtractionMask = fullMask;
+                                effectiveConfig = matchedFull;
+                                detectedInfo = new RoiBorderInfo { Type = RoiType.Full, X = 0, Y = 0, Width = stegoImage.Width, Height = stegoImage.Height, DetectedMatrix = matchedFull };
                             }
-                            catch { }
                         }
                     }
                 }
 
                 if (activeExtractionMask == null)
                 {
-                    return Fail("Failed to auto-detect embedded ROI (no border beacon, AI silhouette, or valid magic signature found). Please verify your password and matrix configuration.");
+                    return Fail("Failed to auto-detect embedded ROI or RGB matrix (no border beacon, AI silhouette, or valid magic signature found). Please verify your password.");
                 }
 
                 // Step 2: Extract structured header (54 bytes) to parse CiphertextLength
                 int headerOnlyBytes = 54; // Magic(5) + Version(1) + Salt(16) + Nonce(12) + Tag(16) + Length(4)
                 byte[] headerBytes = KarlsExtractor.Extract(
-                    stegoImage, activeExtractionMask, embeddingKey, headerOnlyBytes, customConfig);
+                    stegoImage, activeExtractionMask, embeddingKey, headerOnlyBytes, effectiveConfig);
 
                 // Verify magic signature before parsing length
                 using var msHeader = new System.IO.MemoryStream(headerBytes);
@@ -263,7 +342,7 @@ namespace FypKarls.Workflows
                 if (ciphertextLength == 0 || ciphertextLength > 50_000_000)
                 {
                     throw new System.IO.InvalidDataException(
-                        $"Invalid payload length ({ciphertextLength} bytes). Please verify: 1) ROI matches embedding; 2) Password and Matrix match; 3) Lossless PNG/BMP format was preserved.");
+                        $"Invalid payload length ({ciphertextLength} bytes). Please verify: 1) ROI matches embedding; 2) Password matches; 3) Lossless PNG/BMP/FFV1 format was preserved.");
                 }
 
                 int calculatedPayloadBytes = headerOnlyBytes + (int)ciphertextLength + 32; // + HMAC(32)
@@ -276,7 +355,7 @@ namespace FypKarls.Workflows
 
                 // Step 3: Extract full structured payload
                 byte[] structuredPayload = KarlsExtractor.Extract(
-                    stegoImage, activeExtractionMask, embeddingKey, bytesToExtract, customConfig);
+                    stegoImage, activeExtractionMask, embeddingKey, bytesToExtract, effectiveConfig);
 
                 // Step 4: Authenticate and decrypt
                 var (plaintext, logoBytes) = PayloadBuilder.ParseDual(password, structuredPayload);
@@ -290,7 +369,8 @@ namespace FypKarls.Workflows
                     Message = message,
                     LogoBytes = logoBytes,
                     IntegrityVerified = true,
-                    DetectedRoi = detectedInfo
+                    DetectedRoi = detectedInfo,
+                    DetectedConfig = effectiveConfig
                 };
             }
             catch (System.IO.InvalidDataException ex)

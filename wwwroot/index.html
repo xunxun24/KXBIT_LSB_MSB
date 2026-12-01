@@ -881,20 +881,28 @@
                                 </p>
                             </div>
 
-                            <!-- Step 3: Matching KARLS Matrix Control (Constrained 0xF8 Safe) -->
+                            <!-- Step 3: Auto-Detect RGB Matrix + Optional Manual Override -->
                             <div class="control-group" id="extract-karls-matrix-control-group">
                                 <div
-                                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
                                     <label class="group-label" style="margin: 0;"><span class="step-num">3</span>
-                                        Matching KARLS Bit-Plane Matrix</label>
+                                        RGB Bit-Plane Matrix</label>
                                     <span class="badge badge-accent" id="extract-karls-bpp-badge"
-                                        style="font-size: 0.72rem;">9 bpp (Default)</span>
+                                        style="font-size: 0.72rem;">⚡ Auto-Detect</span>
                                 </div>
-                                <p style="font-size: 0.75rem; color: var(--text-dim); margin-bottom: 8px;">
-                                    Select the matching channel/bit configuration used during KARLS embedding (synced
-                                    automatically when using Send to Extractor).
-                                </p>
-
+                                <div id="ext-auto-matrix-banner" class="alert alert-info"
+                                    style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3);">
+                                    <span style="font-size: 1.2rem;">🧬</span>
+                                    <div style="font-size: 0.78rem; line-height: 1.4;">
+                                        <strong style="color: var(--accent-green);">Auto-Detect RGB Matrix Active</strong><br>
+                                        <span style="color: var(--text-secondary);">Automatically recovers any embedded R/G/B bit-plane matrix from the border beacon — just enter your password!</span>
+                                    </div>
+                                </div>
+                                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 6px;">
+                                    <input type="checkbox" id="ext-manual-matrix-toggle" style="accent-color: var(--accent-cyan);">
+                                    <span>Manual Matrix Override (Optional)</span>
+                                </label>
+                                <div id="ext-manual-matrix-panel" style="display: none;">
                                 <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
                                     <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn active"
                                         id="btn-ext-karls-preset-full" data-preset="full">⚡ Full Matrix
@@ -996,6 +1004,7 @@
                                             </tr>
                                         </tbody>
                                     </table>
+                                </div>
                                 </div>
                             </div>
 
@@ -2511,8 +2520,10 @@
                             <!-- Adjust Video Length Panel (Before Step 2) -->
                             <div id="video-length-adjust-panel"
                                 style="display: none; margin-top: 10px; padding: 10px; background: var(--bg-card-sub); border: 1px solid var(--border-color); border-radius: 8px;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
-                                    <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin: 0;">✂️
+                                <div
+                                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
+                                    <label
+                                        style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin: 0;">✂️
                                         Adjust Video Length</label>
                                     <span class="badge badge-secondary" id="video-trim-status-badge"
                                         style="font-size: 0.68rem; font-family: var(--font-mono);">Full Original</span>
@@ -2533,38 +2544,52 @@
                                 </div>
 
                                 <!-- Start / End Controls -->
-                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+                                <div
+                                    style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
                                     <div>
-                                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
-                                            <label for="video-trim-start-input" style="font-size: 0.72rem; color: var(--text-secondary);">Start (s)</label>
-                                            <button type="button" id="btn-trim-set-start-player" class="btn btn-xs btn-outline"
-                                                style="padding: 1px 5px; font-size: 0.65rem;" title="Use current preview player timestamp">📍 Now</button>
+                                        <div
+                                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+                                            <label for="video-trim-start-input"
+                                                style="font-size: 0.72rem; color: var(--text-secondary);">Start
+                                                (s)</label>
+                                            <button type="button" id="btn-trim-set-start-player"
+                                                class="btn btn-xs btn-outline"
+                                                style="padding: 1px 5px; font-size: 0.65rem;"
+                                                title="Use current preview player timestamp">📍 Now</button>
                                         </div>
                                         <input type="number" id="video-trim-start-input" min="0" step="0.1" value="0"
                                             style="width: 100%; padding: 4px 6px; font-size: 0.75rem; font-family: var(--font-mono); border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary); margin-bottom: 4px;">
-                                        <input type="range" id="video-trim-start-range" min="0" max="10" step="0.1" value="0"
-                                            style="width: 100%; accent-color: var(--accent-cyan);">
+                                        <input type="range" id="video-trim-start-range" min="0" max="10" step="0.1"
+                                            value="0" style="width: 100%; accent-color: var(--accent-cyan);">
                                     </div>
                                     <div>
-                                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
-                                            <label for="video-trim-end-input" style="font-size: 0.72rem; color: var(--text-secondary);">End (s)</label>
-                                            <button type="button" id="btn-trim-set-end-player" class="btn btn-xs btn-outline"
-                                                style="padding: 1px 5px; font-size: 0.65rem;" title="Use current preview player timestamp">📍 Now</button>
+                                        <div
+                                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+                                            <label for="video-trim-end-input"
+                                                style="font-size: 0.72rem; color: var(--text-secondary);">End
+                                                (s)</label>
+                                            <button type="button" id="btn-trim-set-end-player"
+                                                class="btn btn-xs btn-outline"
+                                                style="padding: 1px 5px; font-size: 0.65rem;"
+                                                title="Use current preview player timestamp">📍 Now</button>
                                         </div>
                                         <input type="number" id="video-trim-end-input" min="0.1" step="0.1" value="10"
                                             style="width: 100%; padding: 4px 6px; font-size: 0.75rem; font-family: var(--font-mono); border-radius: 4px; border: 1px solid var(--border-color); background: var(--bg-surface); color: var(--text-primary); margin-bottom: 4px;">
-                                        <input type="range" id="video-trim-end-range" min="0.1" max="10" step="0.1" value="10"
-                                            style="width: 100%; accent-color: var(--accent-cyan);">
+                                        <input type="range" id="video-trim-end-range" min="0.1" max="10" step="0.1"
+                                            value="10" style="width: 100%; accent-color: var(--accent-cyan);">
                                     </div>
                                 </div>
 
-                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <div
+                                    style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                                     <span id="video-trim-summary-text"
-                                        style="font-size: 0.72rem; color: var(--text-secondary); font-family: var(--font-mono);">Selected: 0.0s → 0.0s</span>
+                                        style="font-size: 0.72rem; color: var(--text-secondary); font-family: var(--font-mono);">Selected:
+                                        0.0s → 0.0s</span>
                                     <div style="display: flex; gap: 6px; align-items: center;">
                                         <button type="button" class="btn btn-xs btn-outline" id="btn-reset-video-trim"
                                             style="display: none;">↺ Reset Full</button>
-                                        <button type="button" class="btn btn-xs btn-secondary" id="btn-apply-video-trim">✂️
+                                        <button type="button" class="btn btn-xs btn-secondary"
+                                            id="btn-apply-video-trim">✂️
                                             Apply Video Length</button>
                                     </div>
                                 </div>
@@ -2948,12 +2973,16 @@
                                 </p>
                             </div>
                             <div class="form-row" style="margin-top: 10px;">
-                                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; color: var(--text-primary);">
-                                    <input type="checkbox" id="video-preserve-audio" checked style="accent-color: var(--accent-cyan);">
+                                <label
+                                    style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; color: var(--text-primary);">
+                                    <input type="checkbox" id="video-preserve-audio" checked
+                                        style="accent-color: var(--accent-cyan);">
                                     <span>🔊 Preserve Original Audio Track (FFmpeg Lossless Remux)</span>
                                 </label>
-                                <p style="font-size: 0.71rem; color: var(--text-dim); margin-top: 3px; margin-bottom: 0;">
-                                    Muxes source audio via <code>-c:v copy</code> without re-encoding video frames (100% LSB intact).
+                                <p
+                                    style="font-size: 0.71rem; color: var(--text-dim); margin-top: 3px; margin-bottom: 0;">
+                                    Muxes source audio via <code>-c:v copy</code> without re-encoding video frames (100%
+                                    LSB intact).
                                 </p>
                             </div>
                         </div>
@@ -3244,7 +3273,8 @@
                                         style="color: var(--accent-cyan); font-family: var(--font-mono);">45.0
                                         dB</strong></span>
                                 <span>Audio: <strong id="video-result-audio"
-                                        style="color: var(--accent-green); font-family: var(--font-mono);">🔊 Checking...</strong></span>
+                                        style="color: var(--accent-green); font-family: var(--font-mono);">🔊
+                                        Checking...</strong></span>
                             </div>
                             <!-- Stego Video Player -->
                             <div
@@ -3336,19 +3366,28 @@
                             <input type="hidden" name="vextract-roi-mode" value="auto">
                         </div>
 
-                        <!-- Step 4: Matching KARLS Bit-Plane Matrix -->
+                        <!-- Step 4: Auto-Detect RGB Matrix + Optional Manual Override -->
                         <div class="control-group" id="vextract-karls-matrix-control-group">
                             <div
-                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; flex-wrap: wrap;">
                                 <label class="group-label" style="margin: 0;"><span class="step-num">4</span>
-                                    Matching KARLS Bit-Plane Matrix</label>
+                                    RGB Bit-Plane Matrix</label>
                                 <span class="badge badge-accent" id="vextract-karls-bpp-badge"
-                                    style="font-size: 0.72rem;">9 bpp (Default)</span>
+                                    style="font-size: 0.72rem;">⚡ Auto-Detect</span>
                             </div>
-                            <p style="font-size: 0.75rem; color: var(--text-dim); margin-bottom: 8px;">
-                                Select or fine-tune the matching RGB channel/bit planes used during video embedding
-                                (synced automatically when using Send to Extractor).
-                            </p>
+                            <div id="vext-auto-matrix-banner" class="alert alert-info"
+                                style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3);">
+                                <span style="font-size: 1.2rem;">🧬</span>
+                                <div style="font-size: 0.78rem; line-height: 1.4;">
+                                    <strong style="color: var(--accent-green);">Auto-Detect RGB Matrix Active</strong><br>
+                                    <span style="color: var(--text-secondary);">Automatically recovers any embedded R/G/B bit-plane matrix from the border beacon — just enter your password!</span>
+                                </div>
+                            </div>
+                            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 6px;">
+                                <input type="checkbox" id="vext-manual-matrix-toggle" style="accent-color: var(--accent-cyan);">
+                                <span>Manual Matrix Override (Optional)</span>
+                            </label>
+                            <div id="vext-manual-matrix-panel" style="display: none;">
 
                             <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
                                 <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn active"
@@ -3450,6 +3489,7 @@
                                         </tr>
                                     </tbody>
                                 </table>
+                            </div>
                             </div>
                         </div>
 
@@ -3554,8 +3594,8 @@
                                             style="color: var(--accent-green);">Frame 0</strong></div>
                                     <div>Coordinates: <strong id="vextract-meta-coords"
                                             style="color: var(--text-primary);">[0, 0, W, H]</strong></div>
-                                    <div>Decryption Engine: <strong style="color: var(--text-primary);">KARLS
-                                            AES-256-GCM</strong></div>
+                                    <div>Detected RGB Matrix: <strong id="vextract-meta-matrix"
+                                            style="color: var(--accent-green);">Auto-Detected</strong></div>
                                 </div>
                             </div>
                         </div>

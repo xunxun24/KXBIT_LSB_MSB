@@ -807,5 +807,147 @@ namespace FypKarls.Tests
                 try { Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void EmbedWorkflow_ExecutePrebuilt_CannyAndFull_RoundTripsIdentically()
+        {
+            int w = 200, h = 150;
+            var pe = new PixelEngine(w, h);
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    byte val = (x >= 40 && x < 160 && y >= 30 && y < 120) ? (byte)220 : (byte)30;
+                    pe.SetPixel(x, y, new Pixel32(val, (byte)((val + x) % 255), (byte)(255 - val), 255));
+                }
+            }
+
+            const string password = "FastPrebuiltKey2026!";
+            const string secret = "Prebuilt fast path verification payload";
+            byte[] payload = PayloadBuilder.Build(password, Encoding.UTF8.GetBytes(secret), null);
+            byte[] embKey = KeyDerivation.DeriveKey(password, Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+            byte[] beaconMask = RoiBorderMarker.DeriveBeaconMask(password);
+
+            RoiMask cannyRoi = GrayscaleCannyRoiGenerator.GenerateMask(pe);
+            Assert.True(cannyRoi.EligiblePixelCount > 100);
+
+            var res = EmbedWorkflow.ExecutePrebuilt(
+                pe,
+                cannyRoi,
+                password,
+                payload,
+                embKey,
+                beaconMask,
+                RoiType.GrayscaleEdge,
+                skipFullCapacityScan: true);
+
+            Assert.True(res.Success, res.ErrorMessage);
+            Assert.Equal(payload.Length, res.PayloadSize);
+
+            var ext = ExtractWorkflow.Execute(pe, null, password);
+            Assert.True(ext.Success, ext.ErrorMessage);
+            Assert.True(ext.IntegrityVerified);
+            Assert.Equal(secret, ext.Message);
+        }
+
+        [Fact]
+        public void CapacityCalculator_LookupTable_MatchesStandardCalculationIdentically()
+        {
+            int w = 48, h = 36;
+            var pe = new PixelEngine(w, h);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    pe.SetPixel(x, y, new Pixel32((byte)((x * 7) % 255), (byte)((y * 11) % 255), (byte)(((x + y) * 5) % 255), 255));
+
+            var mask = new RoiMask(w, h);
+            mask.SetRectangle(4, 3, 40, 30, true);
+            byte[] key = KeyDerivation.DeriveKey("LutVerifyKey!", Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+
+            var configs = new CustomLsbConfig?[]
+            {
+                null,
+                new CustomLsbConfig { EnableR = true, EnableG = false, EnableB = true, BitsR = new() { 0, 1, 2 }, BitsG = new(), BitsB = new() { 0, 2 } },
+                new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = true, BitsR = new() { 0 }, BitsG = new() { 0 }, BitsB = new() { 0 } }
+            };
+
+            foreach (var cfg in configs)
+            {
+                int expected = CapacityCalculator.CalculateCapacityBytes(pe, mask, key, cfg);
+                ushort[] lut = CapacityCalculator.BuildTotalBitsLookupTable(w, h, key, cfg);
+                int actual = CapacityCalculator.CalculateCapacityBytesWithLookup(pe, mask, lut);
+                Assert.Equal(expected, actual);
+            }
+        }
+
+        [Fact]
+        public void ExtractWorkflow_PasswordOnly_AutoDetectsArbitraryRgbBitPlaneMatrixAcrossRoiModes()
+        {
+            int w = 240, h = 180;
+            PixelEngine CreateCarrier()
+            {
+                var pe = new PixelEngine(w, h);
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        byte v = (x >= 40 && x < 200 && y >= 30 && y < 150) ? (byte)216 : (byte)24;
+                        pe.SetPixel(x, y, new Pixel32(v, (byte)((v + x * 3) & 0xF8), (byte)((240 - v) & 0xF8), 255));
+                    }
+                }
+                return pe;
+            }
+
+            var arbitraryConfigs = new[]
+            {
+                // Non-preset custom matrix: R bits 0 & 2, G bit 1 only, B disabled
+                new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = false, BitsR = new() { 0, 2 }, BitsG = new() { 1 }, BitsB = new() },
+                // Ultra-stealth Bit 0 only
+                new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = true, BitsR = new() { 0 }, BitsG = new() { 0 }, BitsB = new() { 0 } },
+                // Green immunity (R+B)
+                new CustomLsbConfig { EnableR = true, EnableG = false, EnableB = true, BitsR = new() { 0, 1, 2 }, BitsG = new(), BitsB = new() { 0, 1, 2 } },
+                // Blue heavy only
+                new CustomLsbConfig { EnableR = false, EnableG = false, EnableB = true, BitsR = new(), BitsG = new(), BitsB = new() { 0, 1, 2 } }
+            };
+
+            const string password = "AutoRgbBeaconPassword2026!";
+
+            foreach (var cfg in arbitraryConfigs)
+            {
+                // 1. Full Frame with password-only blind extraction
+                var peFull = CreateCarrier();
+                var fullMask = new RoiMask(w, h);
+                fullMask.SetRectangle(0, 0, w, h, true);
+                var embFull = EmbedWorkflow.Execute(peFull, fullMask, password, "Secret Full Auto RGB", null, RoiType.Full, 0, 0, w, h, cfg);
+                Assert.True(embFull.Success, embFull.ErrorMessage);
+
+                var extFull = ExtractWorkflow.Execute(peFull, null, password);
+                Assert.True(extFull.Success, extFull.ErrorMessage);
+                Assert.Equal("Secret Full Auto RGB", extFull.Message);
+                Assert.NotNull(extFull.DetectedConfig);
+                Assert.Equal(RoiBorderMarker.EncodeConfigBitmask9(cfg), RoiBorderMarker.EncodeConfigBitmask9(extFull.DetectedConfig));
+
+                // 2. Manual Box with password-only blind extraction
+                var peBox = CreateCarrier();
+                var boxMask = ManualRoiGenerator.FromRectangle(w, h, 30, 25, 140, 110);
+                var embBox = EmbedWorkflow.Execute(peBox, boxMask, password, "Secret Box Auto RGB", null, RoiType.ManualBox, 30, 25, 140, 110, cfg);
+                Assert.True(embBox.Success, embBox.ErrorMessage);
+
+                var extBox = ExtractWorkflow.Execute(peBox, null, password);
+                Assert.True(extBox.Success, extBox.ErrorMessage);
+                Assert.Equal("Secret Box Auto RGB", extBox.Message);
+                Assert.Equal(RoiBorderMarker.EncodeConfigBitmask9(cfg), RoiBorderMarker.EncodeConfigBitmask9(extBox.DetectedConfig));
+
+                // 3. Grayscale Canny silhouette with password-only blind extraction
+                var peCanny = CreateCarrier();
+                var cannyMask = GrayscaleCannyRoiGenerator.GenerateMask(peCanny);
+                var embCanny = EmbedWorkflow.Execute(peCanny, cannyMask, password, "Canny Auto RGB", null, RoiType.GrayscaleEdge, 0, 0, 0, 0, cfg);
+                Assert.True(embCanny.Success, embCanny.ErrorMessage);
+
+                var extCanny = ExtractWorkflow.Execute(peCanny, null, password);
+                Assert.True(extCanny.Success, extCanny.ErrorMessage);
+                Assert.Equal("Canny Auto RGB", extCanny.Message);
+                Assert.Equal(RoiBorderMarker.EncodeConfigBitmask9(cfg), RoiBorderMarker.EncodeConfigBitmask9(extCanny.DetectedConfig));
+            }
+        }
     }
 }

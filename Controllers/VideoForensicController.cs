@@ -1303,7 +1303,6 @@ namespace FypKarls.Controllers
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
         public IActionResult EmbedSecretVideo(
-            [FromForm] IFormFile videoFile,
             [FromForm] string password,
             [FromForm] string message,
             [FromForm] string roiMode,
@@ -1311,25 +1310,50 @@ namespace FypKarls.Controllers
             [FromForm] int roiY,
             [FromForm] int roiWidth,
             [FromForm] int roiHeight,
+            [FromForm] IFormFile? videoFile = null,
             [FromForm] IFormFile? logoFile = null,
             [FromForm] string? configJson = null,
             [FromForm] int frameInterval = 30,
             [FromForm] string? outputFormat = "mp4",
             [FromForm] string? videoSessionId = null,
-            [FromForm] bool preserveAudio = true)
+            [FromForm] bool preserveAudio = true,
+            [FromForm] string? originalFileName = null)
         {
-            if (videoFile == null || videoFile.Length == 0)
-                return BadRequest(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "No carrier video uploaded." });
-
             if (string.IsNullOrEmpty(password))
                 return BadRequest(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "Encryption password is required." });
 
             if (string.IsNullOrEmpty(message))
                 return BadRequest(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "Secret payload message is required." });
 
-            string ext = Path.GetExtension(videoFile.FileName).ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(ext)) ext = ".mp4";
-            string tempIn = Path.Combine(Path.GetTempPath(), $"karls_vin_{Guid.NewGuid()}{ext}");
+            string tempIn = string.Empty;
+            bool ownsTempIn = false;
+            string sourceFileName = originalFileName ?? string.Empty;
+
+            if (VideoIntervalCapacityAnalyzer.TryGetCachedVideoInfo(videoSessionId, out string cachedInPath, out string cachedFileName))
+            {
+                tempIn = cachedInPath;
+                ownsTempIn = false;
+                if (string.IsNullOrWhiteSpace(sourceFileName))
+                    sourceFileName = videoFile?.FileName ?? cachedFileName;
+            }
+            else if (videoFile != null && videoFile.Length > 0)
+            {
+                string ext = Path.GetExtension(videoFile.FileName).ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(ext)) ext = ".mp4";
+                tempIn = Path.Combine(Path.GetTempPath(), $"karls_vin_{Guid.NewGuid()}{ext}");
+                ownsTempIn = true;
+                sourceFileName = videoFile.FileName;
+                using (var fs = new FileStream(tempIn, FileMode.Create))
+                {
+                    videoFile.CopyTo(fs);
+                }
+            }
+            else
+            {
+                return BadRequest(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "No carrier video uploaded or cached session expired." });
+            }
+
+            if (string.IsNullOrWhiteSpace(sourceFileName)) sourceFileName = "video.mp4";
 
             // Lossless AVI container is strictly required for bit-perfect LSB steganography preservation
             string outExt = ".avi";
@@ -1337,11 +1361,6 @@ namespace FypKarls.Controllers
 
             try
             {
-                using (var fs = new FileStream(tempIn, FileMode.Create))
-                {
-                    videoFile.CopyTo(fs);
-                }
-
                 using var capture = new VideoCapture(tempIn);
                 if (!capture.IsOpened())
                 {
@@ -1377,8 +1396,16 @@ namespace FypKarls.Controllers
                     : RoiBorderMarker.SeparateBorderAndCore(videoRoi).coreMask;
 
                 CustomLsbConfig? customConfig = ParseKarlsConfig(configJson);
+                // Derive cryptographic keys ONCE for the entire video instead of re-running 100k PBKDF2 iterations per frame
                 byte[] pwdKey = KeyDerivation.DeriveKey(password, Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
-                int firstFrameCap = CapacityCalculator.CalculateCapacityBytes(firstFrameEngine, coreMask, pwdKey, customConfig);
+                byte[] beaconMask = RoiBorderMarker.DeriveBeaconMask(password);
+
+                int firstFrameCap;
+                if (!VideoIntervalCapacityAnalyzer.TryGetCachedFrameCapacity(
+                    videoSessionId, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, pwdKey, customConfig, 0, out firstFrameCap, out _))
+                {
+                    firstFrameCap = CapacityCalculator.CalculateCapacityBytes(firstFrameEngine, coreMask, pwdKey, customConfig);
+                }
 
                 int interval = frameInterval > 0 ? frameInterval : 1;
                 // Determine the minimum valid frame capacity across the chosen Temporal Frame Interval
@@ -1455,11 +1482,13 @@ namespace FypKarls.Controllers
                     }
                 }
 
+                byte[] structuredPayload = PayloadBuilder.Build(password, Encoding.UTF8.GetBytes(message), logoBytes);
+
                 using var writer = _engine.CreateLosslessVideoWriter(tempOut, fps, width, height);
 
                 int frameIndex = 0;
                 int embeddedCount = 0;
-                int lastPayloadSize = 0;
+                int lastPayloadSize = structuredPayload.Length;
                 double totalPsnr = 0;
                 int actualMinCap = int.MaxValue;
                 double actualMinCov = minBaselineCov;
@@ -1468,6 +1497,7 @@ namespace FypKarls.Controllers
                 bool isAi = string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase);
                 bool isCanny = string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase);
                 bool isDynamicPerFrame = isAi || isCanny;
+                int firstRoiPixels = Math.Max(1, videoRoi.EligiblePixelCount);
 
                 // Reset capture position to frame 0 to maintain exact 1-to-1 temporal frame synchronization.
                 // Every frame is read and written exactly once (zero duplicate frames, zero off-by-one frame shift).
@@ -1483,28 +1513,63 @@ namespace FypKarls.Controllers
                     {
                         PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
 
-                        // Dynamic per-frame ROI regeneration for AI Silhouette and Grayscale Canny edges:
-                        // As subjects move across frames, dynamically re-extract the exact silhouette
-                        // on THIS frame so modified pixels strictly stay INSIDE the moving ROI!
-                        RoiMask currentFrameRoi = isDynamicPerFrame ? CreateRoiMask(pe, roiMode!, 0, 0, 0, 0) : videoRoi;
+                        // Dynamic per-frame ROI regeneration for AI Silhouette and Grayscale Canny edges
+                        // (Frame 0 reuses already-computed videoRoi to avoid duplicate inference)
+                        RoiMask currentFrameRoi = frameIndex == 0
+                            ? videoRoi
+                            : (isDynamicPerFrame ? CreateRoiMask(pe, roiMode!, 0, 0, 0, 0) : videoRoi);
 
                         // If AI or Canny detected 0 eligible pixels on this frame, DO NOT EMBED into this frame!
                         // Write the raw pristine frame to guarantee zero out-of-ROI or background modification!
                         if (currentFrameRoi.EligiblePixelCount > 0)
                         {
                             int curRx = rx, curRy = ry, curRw = rw, curRh = rh;
-                            RoiBorderMarker.AnalyzeRoi(currentFrameRoi, out curRx, out curRy, out curRw, out curRh, out _);
+                            if (isDynamicPerFrame && frameIndex > 0)
+                            {
+                                RoiBorderMarker.AnalyzeRoi(currentFrameRoi, out curRx, out curRy, out curRw, out curRh, out _);
+                            }
 
-                            var embedResult = EmbedWorkflow.Execute(pe, currentFrameRoi, password, message, logoBytes, rType, curRx, curRy, curRw, curRh, customConfig);
+                            int knownFrameCap = 0;
+                            if (frameIndex == 0)
+                            {
+                                knownFrameCap = firstFrameCap;
+                            }
+                            else if (VideoIntervalCapacityAnalyzer.TryGetCachedFrameCapacity(
+                                videoSessionId, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, pwdKey, customConfig, frameIndex, out int cachedFrameCap, out _))
+                            {
+                                knownFrameCap = cachedFrameCap;
+                            }
+
+                            var embedResult = EmbedWorkflow.ExecutePrebuilt(
+                                pe,
+                                currentFrameRoi,
+                                password,
+                                structuredPayload,
+                                pwdKey,
+                                beaconMask,
+                                rType,
+                                curRx,
+                                curRy,
+                                curRw,
+                                curRh,
+                                customConfig,
+                                skipFullCapacityScan: frameIndex > 0 && knownFrameCap <= 0,
+                                knownCapacityBytes: knownFrameCap);
 
                             if (embedResult.Success)
                             {
                                 embeddedCount++;
                                 lastPayloadSize = embedResult.PayloadSize;
-                                actualTotalCap += embedResult.AvailableCapacity;
-                                if (embedResult.AvailableCapacity > 0 && embedResult.AvailableCapacity < actualMinCap)
+                                int reportedFrameCap = embedResult.AvailableCapacity > 0
+                                    ? embedResult.AvailableCapacity
+                                    : (isDynamicPerFrame
+                                        ? Math.Max(embedResult.PayloadSize, (int)Math.Round(firstFrameCap * ((double)currentFrameRoi.EligiblePixelCount / firstRoiPixels)))
+                                        : firstFrameCap);
+
+                                actualTotalCap += reportedFrameCap;
+                                if (reportedFrameCap > 0 && reportedFrameCap < actualMinCap)
                                 {
-                                    actualMinCap = embedResult.AvailableCapacity;
+                                    actualMinCap = reportedFrameCap;
                                     actualMinCov = embedResult.RoiCoverage;
                                 }
 
@@ -1547,7 +1612,7 @@ namespace FypKarls.Controllers
                     : new AudioPreserveResult(false, false, "Disabled by user");
 
                 byte[] outVideoBytes = System.IO.File.ReadAllBytes(tempOut);
-                string outName = $"stego_{Path.GetFileNameWithoutExtension(videoFile.FileName)}{outExt}";
+                string outName = $"stego_{Path.GetFileNameWithoutExtension(sourceFileName)}{outExt}";
                 string cacheKey = "vid_stego_" + Guid.NewGuid().ToString("N");
                 string mimeType = outExt == ".mp4" ? "video/mp4" : "video/avi";
                 CacheDownloadData(cacheKey, outVideoBytes, mimeType);
@@ -1595,7 +1660,7 @@ namespace FypKarls.Controllers
             }
             finally
             {
-                if (System.IO.File.Exists(tempIn)) try { System.IO.File.Delete(tempIn); } catch { }
+                if (ownsTempIn && !string.IsNullOrEmpty(tempIn) && System.IO.File.Exists(tempIn)) try { System.IO.File.Delete(tempIn); } catch { }
                 if (System.IO.File.Exists(tempOut)) try { System.IO.File.Delete(tempOut); } catch { }
             }
         }
@@ -1640,28 +1705,30 @@ namespace FypKarls.Controllers
                     return Ok(new VideoExtractSecretResponseDto { Success = false, ErrorMessage = "Failed to open video file or unsupported video codec." });
                 }
 
-                CustomLsbConfig? customConfig = ParseKarlsConfig(configJson);
-
-                // Build prioritized list of bit-plane configurations:
-                // If caller provided an explicit bit-plane matrix, strictly test ONLY that matrix (matching Image Studio).
-                // Probing across multiple candidate presets is ONLY allowed when no matrix is specified (customConfig == null).
-                var configsToTry = new List<CustomLsbConfig?>();
-                if (customConfig != null)
-                {
-                    configsToTry.Add(customConfig);
-                }
-                else
-                {
-                    configsToTry.Add(new CustomLsbConfig { BitsR = new() { 0, 1, 2 }, BitsG = new() { 0, 1, 2 }, BitsB = new() { 0, 1, 2 } });
-                    configsToTry.Add(null);
-                    configsToTry.Add(new CustomLsbConfig { BitsR = new() { 0, 1 }, BitsG = new() { 0, 1 }, BitsB = new() { 0, 1 } });
-                    configsToTry.Add(new CustomLsbConfig { BitsR = new() { 0, 1, 2 }, BitsG = new(), BitsB = new() { 0, 1, 2 } });
-                }
+                bool autoDetectMatrix = string.IsNullOrWhiteSpace(configJson) ||
+                    string.Equals(configJson.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
+                CustomLsbConfig? customConfig = autoDetectMatrix ? null : ParseKarlsConfig(configJson);
+                if (customConfig == null) autoDetectMatrix = true;
 
                 using var frame = new Mat();
                 int frameIdx = 0;
                 ExtractWorkflow.ExtractResult? extractResult = null;
                 int foundFrame = -1;
+
+                ExtractWorkflow.ExtractResult TryExtractFrame(PixelEngine pe)
+                {
+                    RoiMask? explicitRoi = null;
+                    if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase) && roiWidth > 0 && roiHeight > 0)
+                        explicitRoi = CreateRoiMask(pe, "manual", roiX, roiY, roiWidth, roiHeight);
+                    else if (string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase))
+                        explicitRoi = CreateRoiMask(pe, "ai", 0, 0, 0, 0);
+                    else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase))
+                        explicitRoi = CreateRoiMask(pe, "canny", 0, 0, 0, 0);
+                    else if (string.Equals(roiMode, "full", StringComparison.OrdinalIgnoreCase))
+                        explicitRoi = CreateRoiMask(pe, "full", 0, 0, 0, 0);
+
+                    return ExtractWorkflow.Execute(pe, explicitRoi, password, 0, customConfig, autoDetectMatrix);
+                }
 
                 // Candidate embedded frames:
                 // Since every frame (including Frame 0) is encrypted, test Frame 0 first!
@@ -1673,77 +1740,11 @@ namespace FypKarls.Controllers
                     if (candidateFrames.Contains(frameIdx))
                     {
                         PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
-
-                        RoiMask? explicitRoi = null;
-                        if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase) && roiWidth > 0 && roiHeight > 0)
+                        var cand = TryExtractFrame(pe);
+                        if (cand.Success)
                         {
-                            explicitRoi = CreateRoiMask(pe, "manual", roiX, roiY, roiWidth, roiHeight);
-                        }
-                        else if (string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase))
-                        {
-                            explicitRoi = CreateRoiMask(pe, "ai", 0, 0, 0, 0);
-                        }
-                        else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase))
-                        {
-                            explicitRoi = CreateRoiMask(pe, "canny", 0, 0, 0, 0);
-                        }
-                        else if (string.Equals(roiMode, "full", StringComparison.OrdinalIgnoreCase))
-                        {
-                            explicitRoi = CreateRoiMask(pe, "full", 0, 0, 0, 0);
-                        }
-
-                        foreach (var cfg in configsToTry)
-                        {
-                            if (explicitRoi != null)
-                            {
-                                // User specified an explicit ROI mode (Full, Manual, AI, Canny): strictly test explicit ROI
-                                var cand = ExtractWorkflow.Execute(pe, explicitRoi, password, 0, cfg);
-                                if (cand.Success)
-                                {
-                                    extractResult = cand;
-                                    foundFrame = frameIdx;
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                // Auto-detect mode:
-                                // Stage 1: Autonomous Border Beacon Detection (roi = null)
-                                var autoCand = ExtractWorkflow.Execute(pe, null, password, 0, cfg);
-                                if (autoCand.Success)
-                                {
-                                    extractResult = autoCand;
-                                    foundFrame = frameIdx;
-                                    break;
-                                }
-
-                                // Stage 2: Direct AI Silhouette Probe (if beacon scanning missed organic boundary)
-                                var aiRoi = CreateRoiMask(pe, "ai", 0, 0, 0, 0);
-                                if (aiRoi.EligiblePixelCount > 50)
-                                {
-                                    var aiCand = ExtractWorkflow.Execute(pe, aiRoi, password, 0, cfg);
-                                    if (aiCand.Success)
-                                    {
-                                        extractResult = aiCand;
-                                        foundFrame = frameIdx;
-                                        break;
-                                    }
-                                }
-
-                                // Stage 3: Full Frame Fallback
-                                var fullRoi = CreateRoiMask(pe, "full", 0, 0, 0, 0);
-                                var fullCand = ExtractWorkflow.Execute(pe, fullRoi, password, 0, cfg);
-                                if (fullCand.Success)
-                                {
-                                    extractResult = fullCand;
-                                    foundFrame = frameIdx;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (extractResult != null && extractResult.Success)
-                        {
+                            extractResult = cand;
+                            foundFrame = frameIdx;
                             break;
                         }
                     }
@@ -1760,40 +1761,11 @@ namespace FypKarls.Controllers
                         using var frame0 = new Mat();
                         if (cap.Read(frame0) && !frame0.Empty())
                         {
-                            PixelEngine pe0 = BmpHandler.MatToPixelEngine(frame0);
-                            RoiMask? explicitRoi0 = null;
-                            if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase) && roiWidth > 0 && roiHeight > 0)
-                                explicitRoi0 = CreateRoiMask(pe0, "manual", roiX, roiY, roiWidth, roiHeight);
-                            else if (string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase))
-                                explicitRoi0 = CreateRoiMask(pe0, "ai", 0, 0, 0, 0);
-                            else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase))
-                                explicitRoi0 = CreateRoiMask(pe0, "canny", 0, 0, 0, 0);
-                            else if (string.Equals(roiMode, "full", StringComparison.OrdinalIgnoreCase))
-                                explicitRoi0 = CreateRoiMask(pe0, "full", 0, 0, 0, 0);
-
-                            foreach (var cfg in configsToTry)
+                            var cand0 = TryExtractFrame(BmpHandler.MatToPixelEngine(frame0));
+                            if (cand0.Success)
                             {
-                                if (explicitRoi0 != null)
-                                {
-                                    var cand0 = ExtractWorkflow.Execute(pe0, explicitRoi0, password, 0, cfg);
-                                    if (cand0.Success) { extractResult = cand0; foundFrame = 0; break; }
-                                }
-                                else
-                                {
-                                    var autoCand0 = ExtractWorkflow.Execute(pe0, null, password, 0, cfg);
-                                    if (autoCand0.Success) { extractResult = autoCand0; foundFrame = 0; break; }
-
-                                    var aiRoi0 = CreateRoiMask(pe0, "ai", 0, 0, 0, 0);
-                                    if (aiRoi0.EligiblePixelCount > 50)
-                                    {
-                                        var aiCand0 = ExtractWorkflow.Execute(pe0, aiRoi0, password, 0, cfg);
-                                        if (aiCand0.Success) { extractResult = aiCand0; foundFrame = 0; break; }
-                                    }
-
-                                    var fullRoi0 = CreateRoiMask(pe0, "full", 0, 0, 0, 0);
-                                    var fullCand0 = ExtractWorkflow.Execute(pe0, fullRoi0, password, 0, cfg);
-                                    if (fullCand0.Success) { extractResult = fullCand0; foundFrame = 0; break; }
-                                }
+                                extractResult = cand0;
+                                foundFrame = 0;
                             }
                         }
                     }
@@ -1831,6 +1803,7 @@ namespace FypKarls.Controllers
                     HasLogo = !string.IsNullOrEmpty(logoBase64),
                     IntegrityVerified = extractResult.IntegrityVerified,
                     DetectedFrameIndex = foundFrame,
+                    DetectedMatrix = RoiBorderMarker.FormatConfigSummary(extractResult.DetectedConfig),
                     WebPreviewUrl = webPreviewUrl,
                     DetectedRoi = extractResult.DetectedRoi != null ? new
                     {
