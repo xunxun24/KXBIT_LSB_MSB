@@ -1,0 +1,379 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using OpenCvSharp;
+using FypKarls.Core;
+using FypKarls.Models;
+using FypKarls.Roi;
+using FypKarls.Steganography;
+
+namespace FypKarls.Video
+{
+    /// <summary>
+    /// Scans sampled video frames determined by Temporal Frame Interval to find
+    /// the bottleneck (minimum valid capacity) frame and true stream capacity.
+    /// </summary>
+    public static class VideoIntervalCapacityAnalyzer
+    {
+        private static readonly ConcurrentDictionary<string, (string TempPath, string FileName, DateTime CreatedAt)> _videoUploadCache = new();
+        private static readonly ConcurrentDictionary<string, (int CapacityBytes, double CoveragePercent, DateTime CreatedAt)> _intervalScanCache = new();
+
+        public static string ResolveYoloModelPath()
+        {
+            string path1 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models", "yolov8n-seg.onnx");
+            if (File.Exists(path1)) return path1;
+            string path2 = Path.Combine(Directory.GetCurrentDirectory(), "Models", "yolov8n-seg.onnx");
+            if (File.Exists(path2)) return path2;
+            return path1;
+        }
+
+        public static CustomLsbConfig? ParseKarlsConfig(string? configJson)
+        {
+            if (string.IsNullOrWhiteSpace(configJson)) return null;
+            try
+            {
+                var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                return JsonSerializer.Deserialize<CustomLsbConfig>(configJson, opts);
+            }
+            catch { return null; }
+        }
+
+        public static RoiMask CreateRoiMask(PixelEngine engine, string roiMode, int rx, int ry, int rw, int rh)
+        {
+            string mode = (roiMode ?? "full").ToLowerInvariant();
+            if (mode == "ai")
+            {
+                try
+                {
+                    var generator = YoloRoiGenerator.GetShared(ResolveYoloModelPath());
+                    return generator.GenerateMask(engine);
+                }
+                catch
+                {
+                    return new RoiMask(engine.Width, engine.Height);
+                }
+            }
+            if (mode == "grayscale" || mode == "canny")
+            {
+                try
+                {
+                    return GrayscaleCannyRoiGenerator.GenerateMask(engine);
+                }
+                catch
+                {
+                    return new RoiMask(engine.Width, engine.Height);
+                }
+            }
+            if (mode == "manual")
+            {
+                if (rw <= 0 || rh <= 0)
+                {
+                    var fullFallback = new RoiMask(engine.Width, engine.Height);
+                    fullFallback.SetRectangle(0, 0, engine.Width, engine.Height, true);
+                    return fullFallback;
+                }
+                return ManualRoiGenerator.FromRectangle(engine.Width, engine.Height, rx, ry, rw, rh);
+            }
+
+            var fullMask = new RoiMask(engine.Width, engine.Height);
+            fullMask.SetRectangle(0, 0, engine.Width, engine.Height, true);
+            return fullMask;
+        }
+
+        public static void PruneExpiredSessions()
+        {
+            var cutoff = DateTime.UtcNow.AddMinutes(-45);
+            foreach (var kv in _videoUploadCache)
+            {
+                if (kv.Value.CreatedAt < cutoff && _videoUploadCache.TryRemove(kv.Key, out var removed))
+                {
+                    if (File.Exists(removed.TempPath))
+                    {
+                        try { File.Delete(removed.TempPath); } catch { }
+                    }
+                    string prefix = kv.Key + "|";
+                    foreach (var scanKey in _intervalScanCache.Keys)
+                    {
+                        if (scanKey.StartsWith(prefix, StringComparison.Ordinal))
+                        {
+                            _intervalScanCache.TryRemove(scanKey, out _);
+                        }
+                    }
+                }
+            }
+        }
+
+        public static string RegisterUploadedVideo(string tempPath, string fileName)
+        {
+            string sessionId = "vsid_" + Guid.NewGuid().ToString("N");
+            _videoUploadCache[sessionId] = (tempPath, fileName, DateTime.UtcNow);
+            return sessionId;
+        }
+
+        public static bool TryGetCachedVideoPath(string? videoSessionId, out string tempPath)
+        {
+            tempPath = string.Empty;
+            if (string.IsNullOrWhiteSpace(videoSessionId)) return false;
+            if (_videoUploadCache.TryGetValue(videoSessionId, out var entry) && File.Exists(entry.TempPath))
+            {
+                tempPath = entry.TempPath;
+                return true;
+            }
+            return false;
+        }
+
+        public static (int CapacityBytes, double CoveragePercent) ComputeSingleFrameCapacity(
+            PixelEngine engine,
+            string roiMode,
+            int roiX,
+            int roiY,
+            int roiWidth,
+            int roiHeight,
+            byte[] embeddingKey,
+            CustomLsbConfig? customConfig)
+        {
+            RoiMask roi = CreateRoiMask(engine, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight);
+            if (roi.EligiblePixelCount <= 0)
+            {
+                return (0, 0.0);
+            }
+
+            RoiType rType = RoiType.Full;
+            if (string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase)) rType = RoiType.AiDetection;
+            else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase)) rType = RoiType.GrayscaleEdge;
+            else if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase)) rType = RoiType.ManualBox;
+
+            RoiBorderMarker.AnalyzeRoi(roi, out int rx, out int ry, out int rw, out int rh, out _);
+            RoiMask coreMask = (rType == RoiType.ManualBox || rType == RoiType.Full)
+                ? RoiBorderMarker.GetCoreMask(engine.Width, engine.Height, rx, ry, rw, rh)
+                : RoiBorderMarker.SeparateBorderAndCore(roi).coreMask;
+
+            if (coreMask.EligiblePixelCount <= 0)
+            {
+                return (0, 0.0);
+            }
+
+            int singleFrameBytes = CapacityCalculator.CalculateCapacityBytes(engine, coreMask, embeddingKey, customConfig);
+            return (singleFrameBytes, Math.Round(coreMask.CoveragePercent, 2));
+        }
+
+        public static VideoCapacityCheckDto AnalyzeVideoIntervalCapacityFromFile(
+            string videoPath,
+            int frameInterval,
+            string roiMode,
+            int roiX,
+            int roiY,
+            int roiWidth,
+            int roiHeight,
+            byte[] embeddingKey,
+            CustomLsbConfig? customConfig,
+            string? cachePrefix = null,
+            CancellationToken cancellationToken = default)
+        {
+            using var cap = new VideoCapture(videoPath);
+            if (!cap.IsOpened())
+            {
+                return new VideoCapacityCheckDto { Success = false, ErrorMessage = "Failed to open video stream for interval capacity scan." };
+            }
+
+            int width = (int)cap.Get(VideoCaptureProperties.FrameWidth);
+            int height = (int)cap.Get(VideoCaptureProperties.FrameHeight);
+            int totalFrames = (int)cap.Get(VideoCaptureProperties.FrameCount);
+            int interval = frameInterval > 0 ? frameInterval : 1;
+
+            string normMode = (roiMode ?? "full").ToLowerInvariant();
+            string rectKey = normMode == "manual" ? $"{roiX}_{roiY}_{roiWidth}_{roiHeight}" : "auto";
+            string cfgKey = customConfig != null ? JsonSerializer.Serialize(customConfig) : "default";
+            string keyHash = Convert.ToHexString(embeddingKey.AsSpan(0, Math.Min(8, embeddingKey.Length)));
+            string fullPrefix = string.IsNullOrEmpty(cachePrefix) ? "" : $"{cachePrefix}|{normMode}|{rectKey}|{cfgKey}|{keyHash}|";
+
+            // Include EVERY frame selected by Temporal Frame Interval (0, interval, 2*interval, ...)
+            // so no smaller bottleneck frame is ever excluded from calculation.
+            var targetSet = new HashSet<int>();
+            int estimatedFrames = 0;
+
+            if (totalFrames > 0)
+            {
+                for (int f = 0; f < totalFrames; f += interval)
+                {
+                    targetSet.Add(f);
+                }
+                if (targetSet.Count == 0) targetSet.Add(0);
+                estimatedFrames = targetSet.Count;
+            }
+
+            int minCap = int.MaxValue;
+            double minCov = 0;
+            int minFrameIdx = 0;
+            int maxCap = 0;
+            int maxFrameIdx = 0;
+            long sumValidCap = 0;
+            int validSampleCount = 0;
+            int emptySampleCount = 0;
+            int scannedCount = 0;
+
+            void RecordSample(int frameIdx, int capBytes, double covPct)
+            {
+                scannedCount++;
+                if (capBytes > 0)
+                {
+                    validSampleCount++;
+                    sumValidCap += capBytes;
+                    if (capBytes < minCap)
+                    {
+                        minCap = capBytes;
+                        minCov = covPct;
+                        minFrameIdx = frameIdx;
+                    }
+                    if (capBytes > maxCap)
+                    {
+                        maxCap = capBytes;
+                        maxFrameIdx = frameIdx;
+                    }
+                }
+                else
+                {
+                    emptySampleCount++;
+                }
+            }
+
+            if (totalFrames > 0)
+            {
+                int maxTarget = 0;
+                bool allCached = !string.IsNullOrEmpty(fullPrefix);
+                foreach (int t in targetSet)
+                {
+                    if (t > maxTarget) maxTarget = t;
+                    if (allCached && !_intervalScanCache.ContainsKey(fullPrefix + t))
+                    {
+                        allCached = false;
+                    }
+                }
+
+                if (allCached)
+                {
+                    var sorted = new List<int>(targetSet);
+                    sorted.Sort();
+                    foreach (int t in sorted)
+                    {
+                        var hit = _intervalScanCache[fullPrefix + t];
+                        RecordSample(t, hit.CapacityBytes, hit.CoveragePercent);
+                    }
+                }
+                else
+                {
+                    using var mat = new Mat();
+                    for (int f = 0; f <= maxTarget; f++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!cap.Grab()) break;
+                        if (!targetSet.Contains(f)) continue;
+
+                        if (!string.IsNullOrEmpty(fullPrefix) && _intervalScanCache.TryGetValue(fullPrefix + f, out var hit))
+                        {
+                            RecordSample(f, hit.CapacityBytes, hit.CoveragePercent);
+                            continue;
+                        }
+
+                        if (!cap.Retrieve(mat) || mat.Empty()) continue;
+                        if (width <= 0) width = mat.Width;
+                        if (height <= 0) height = mat.Height;
+
+                        PixelEngine pe = BmpHandler.MatToPixelEngine(mat);
+                        var (capBytes, covPct) = ComputeSingleFrameCapacity(pe, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, embeddingKey, customConfig);
+                        if (!string.IsNullOrEmpty(fullPrefix))
+                        {
+                            _intervalScanCache[fullPrefix + f] = (capBytes, covPct, DateTime.UtcNow);
+                        }
+                        RecordSample(f, capBytes, covPct);
+                    }
+                }
+            }
+            else
+            {
+                using var mat = new Mat();
+                int f = 0;
+                while (cap.Read(mat) && !mat.Empty())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (width <= 0) width = mat.Width;
+                    if (height <= 0) height = mat.Height;
+                    if (f % interval == 0)
+                    {
+                        estimatedFrames++;
+                        PixelEngine pe = BmpHandler.MatToPixelEngine(mat);
+                        var (capBytes, covPct) = ComputeSingleFrameCapacity(pe, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, embeddingKey, customConfig);
+                        RecordSample(f, capBytes, covPct);
+                    }
+                    f++;
+                }
+            }
+
+            if (scannedCount == 0)
+            {
+                return new VideoCapacityCheckDto { Success = false, ErrorMessage = "Could not decode frames from video." };
+            }
+
+            if (validSampleCount == 0)
+            {
+                return new VideoCapacityCheckDto
+                {
+                    Success = true,
+                    SingleFrameCapacityBytes = 0,
+                    TotalVideoCapacityBytes = 0,
+                    EstimatedEmbeddedFrames = estimatedFrames,
+                    RoiCoveragePercent = 0,
+                    MinFrameIndex = 0,
+                    MaxFrameCapacityBytes = 0,
+                    MaxFrameIndex = 0,
+                    ValidEmbeddedFrames = 0,
+                    SkippedEmptyFrames = estimatedFrames,
+                    ScannedSampleCount = scannedCount,
+                    UsedIntervalScan = true,
+                    Width = width,
+                    Height = height
+                };
+            }
+
+            int validEmbeddedFrames;
+            int skippedEmptyFrames;
+            int totalVideoCapacity;
+
+            if (scannedCount == estimatedFrames)
+            {
+                validEmbeddedFrames = validSampleCount;
+                skippedEmptyFrames = emptySampleCount;
+                totalVideoCapacity = (int)Math.Min(int.MaxValue - 1, sumValidCap);
+            }
+            else
+            {
+                double validRatio = (double)validSampleCount / scannedCount;
+                validEmbeddedFrames = Math.Max(1, (int)Math.Round(estimatedFrames * validRatio));
+                skippedEmptyFrames = Math.Max(0, estimatedFrames - validEmbeddedFrames);
+                double avgValidCap = (double)sumValidCap / validSampleCount;
+                totalVideoCapacity = (int)Math.Min(int.MaxValue - 1, Math.Round(avgValidCap * validEmbeddedFrames));
+            }
+
+            return new VideoCapacityCheckDto
+            {
+                Success = true,
+                SingleFrameCapacityBytes = minCap,
+                TotalVideoCapacityBytes = totalVideoCapacity,
+                EstimatedEmbeddedFrames = estimatedFrames,
+                RoiCoveragePercent = Math.Round(minCov, 2),
+                MinFrameIndex = minFrameIdx,
+                MaxFrameCapacityBytes = maxCap,
+                MaxFrameIndex = maxFrameIdx,
+                ValidEmbeddedFrames = validEmbeddedFrames,
+                SkippedEmptyFrames = skippedEmptyFrames,
+                ScannedSampleCount = scannedCount,
+                UsedIntervalScan = true,
+                Width = width,
+                Height = height
+            };
+        }
+    }
+}

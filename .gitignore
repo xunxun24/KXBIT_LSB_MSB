@@ -1,0 +1,32 @@
+# Build artifacts & IDE folders
+bin/
+obj/
+Tests/bin/
+Tests/obj/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Local Windows binaries & temp logs
+*.exe
+*.bat
+*.log
+__pycache__/
+scratch/
+~$*
+
+# Large dissertations, reports, & scripts not needed for deployment
+*.docx
+*.pdf
+*.xlsx
+*.py
+*.zip
+figures/
+tools/
+OpenCvStandardBenchmark/
+
+# OS metadata
+.DS_Store
+Thumbs.db

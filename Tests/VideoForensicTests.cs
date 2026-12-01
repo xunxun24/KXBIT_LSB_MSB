@@ -1,0 +1,656 @@
+using System;
+using System.IO;
+using System.Text;
+using Xunit;
+using FypKarls.Auth;
+using FypKarls.Cryptography;
+using FypKarls.Video;
+using FypKarls.Core;
+using FypKarls.Roi;
+using FypKarls.Workflows;
+using FypKarls.Steganography;
+using OpenCvSharp;
+
+namespace FypKarls.Tests
+{
+    public class VideoForensicTests
+    {
+        [Fact]
+        public void AuthService_SeededAccounts_LoginSuccessfully()
+        {
+            var auth = new AuthService();
+
+            var (admOk, admTok, admUser, _) = auth.Login("admin@karls.io", "AdminPass123!");
+            Assert.True(admOk);
+            Assert.Equal(UserRole.Admin, admUser!.Role);
+            Assert.NotNull(auth.ValidateToken(admTok));
+
+            var (mgrOk, _, mgrUser, _) = auth.Login("manager@karls.io", "ManagerPass123!");
+            Assert.True(mgrOk);
+            Assert.Equal(UserRole.Manager, mgrUser!.Role);
+
+            var (empOk, _, empUser, _) = auth.Login("employee@karls.io", "EmployeePass123!");
+            Assert.True(empOk);
+            Assert.Equal(UserRole.Employee, empUser!.Role);
+        }
+
+        [Fact]
+        public void AuthService_RegisterNewUser_AndLoginWorks()
+        {
+            var auth = new AuthService();
+            string email = $"test_{Guid.NewGuid():N}@netflix.com";
+
+            var (regOk, regTok, regUser, _) = auth.Register("Test Auditor", email, "SecurePass999!", UserRole.Distributor, "Auditing");
+            Assert.True(regOk);
+            Assert.Equal(UserRole.Distributor, regUser!.Role);
+
+            var (logOk, logTok, logUser, _) = auth.Login(email, "SecurePass999!");
+            Assert.True(logOk);
+            Assert.Equal("Test Auditor", logUser!.Username);
+
+            var (badOk, _, _, _) = auth.Login(email, "WrongPassword!");
+            Assert.False(badOk);
+        }
+
+        [Fact]
+        public void MultiTierPayload_DecryptsCorrectlyForEachRole()
+        {
+            string empPass = "EmpKey123!";
+            string empData = "Employee Notice: General project timeline is Q3 2026.";
+
+            string mgrPass = "MgrSecret456!";
+            string mgrData = "Manager Confidential: Total allocated project budget is $3,500,000.";
+
+            string admPass = "AdmMaster789!";
+            string admData = "Admin Top Secret: Server root keys & master database certificates.";
+            byte[] admLogo = Encoding.UTF8.GetBytes("MOCK_ADMIN_SEAL_IMAGE_BYTES");
+
+            byte[] multiTierPayload = LayeredPayloadBuilder.BuildMultiTier(
+                empPass, empData,
+                mgrPass, mgrData,
+                admPass, admData, admLogo);
+
+            Assert.NotNull(multiTierPayload);
+            Assert.True(multiTierPayload.Length > 100);
+
+            // Decrypt as Employee
+            var empResult = LayeredPayloadBuilder.DecryptMultiTier(multiTierPayload, empPass);
+            Assert.True(empResult.Success);
+            Assert.Contains("Employee", empResult.Tier);
+            Assert.Equal(empData, empResult.EmployeeData);
+            Assert.Empty(empResult.ManagerData);
+            Assert.Empty(empResult.AdminData);
+
+            // Decrypt as Manager
+            var mgrResult = LayeredPayloadBuilder.DecryptMultiTier(multiTierPayload, mgrPass);
+            Assert.True(mgrResult.Success);
+            Assert.Contains("Manager", mgrResult.Tier);
+            Assert.Equal(mgrData, mgrResult.ManagerData);
+            Assert.Empty(mgrResult.AdminData);
+
+            // Decrypt as Admin
+            var admResult = LayeredPayloadBuilder.DecryptMultiTier(multiTierPayload, admPass);
+            Assert.True(admResult.Success);
+            Assert.Contains("Admin", admResult.Tier);
+            Assert.Equal(admData, admResult.AdminData);
+            Assert.NotNull(admResult.AdminLogoBytes);
+            Assert.Equal("MOCK_ADMIN_SEAL_IMAGE_BYTES", Encoding.UTF8.GetString(admResult.AdminLogoBytes));
+
+            // Decrypt with Invalid Password
+            var badResult = LayeredPayloadBuilder.DecryptMultiTier(multiTierPayload, "HackerPassword!");
+            Assert.False(badResult.Success);
+        }
+
+        [Fact]
+        public void VideoForensicEngine_ProcessVideoFrame_EmbedAndExtractForensicDrm_Roundtrip()
+        {
+            int w = 320, h = 240;
+            byte[] rgba = new byte[w * h * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i + 0] = 120; // R
+                rgba[i + 1] = 180; // G
+                rgba[i + 2] = 220; // B
+                rgba[i + 3] = 255; // A
+            }
+            var pe = new PixelEngine(w, h, rgba);
+
+            var engine = new VideoForensicEngine();
+            string masterPass = "NetflixMasterPass2026!";
+            string custId = "10002";
+            string custName = "Bob Studios Global";
+            byte[] mockLogo = Encoding.UTF8.GetBytes("NETFLIX_DIGITAL_WATERMARK_LOGO");
+
+            var meta = new ForensicMetadata
+            {
+                CustomerId = custId,
+                CustomerName = custName,
+                DistributionTimestamp = "2026-08-22 22:00:00 UTC",
+                Platform = "KARLS Netflix DRM Platform"
+            };
+
+            bool ok = engine.ProcessVideoFrame(pe, masterPass, meta, mockLogo, out string err);
+            Assert.True(ok, "ProcessVideoFrame failed: " + err);
+
+            var extractRes = engine.ExtractFromVideoFrame(pe, masterPass);
+            Assert.True(extractRes.Success, "ExtractFromVideoFrame failed: " + extractRes.ErrorMessage);
+            Assert.True(extractRes.IsForensicDrm);
+            Assert.NotNull(extractRes.ForensicInfo);
+            Assert.Equal(custId, extractRes.ForensicInfo!.CustomerId);
+            Assert.Equal(custName, extractRes.ForensicInfo.CustomerName);
+            Assert.True(extractRes.IntegrityVerified);
+            Assert.NotNull(extractRes.ExtractedLogoBytes);
+            Assert.Equal("NETFLIX_DIGITAL_WATERMARK_LOGO", Encoding.UTF8.GetString(extractRes.ExtractedLogoBytes));
+        }
+
+        [Fact]
+        public void DynamicEphemeralSession_LeaseExpiryAndProvenance_Verified()
+        {
+            int w = 320, h = 240;
+            byte[] rgba = new byte[w * h * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i + 0] = 140;
+                rgba[i + 1] = 170;
+                rgba[i + 2] = 210;
+                rgba[i + 3] = 255;
+            }
+            var pe = new PixelEngine(w, h, rgba);
+
+            var engine = new VideoForensicEngine();
+            string masterPass = "MasterKey2026!";
+            string expectedSession = "TX-10003-8F92AC";
+            string expectedIp = "192.168.1.105";
+            string expectedDevice = "4C4C4544-004E-4C10-8033-C6C04F534C33";
+
+            DateTime now = DateTime.UtcNow.AddHours(8);
+            DateTime expiryActive = now.AddHours(72);
+            DateTime expiryExpired = now.AddHours(-2);
+
+            var meta = new ForensicMetadata
+            {
+                UserId = "10003",
+                UserName = "John Doe",
+                Email = "employee@karls.io",
+                Department = "Media Operations",
+                Role = "Employee",
+                DistributionTimestamp = now.ToString("yyyy-MM-dd HH:mm:ss 'MYT (UTC+8)'"),
+                SessionId = expectedSession,
+                ClientIp = expectedIp,
+                DeviceFingerprint = expectedDevice,
+                ExpiryTimestamp = expiryActive.ToString("yyyy-MM-dd HH:mm:ss 'MYT (UTC+8)'"),
+                LeaseHours = 72
+            };
+
+            Assert.False(meta.CheckIfExpired(now), "72h lease should not be expired at creation time.");
+
+            // Verify expired condition
+            meta.ExpiryTimestamp = expiryExpired.ToString("yyyy-MM-dd HH:mm:ss 'MYT (UTC+8)'");
+            Assert.True(meta.CheckIfExpired(now), "-2h lease should be identified as expired.");
+            Assert.Contains("EXPIRED", meta.GetSessionAuditSummary());
+
+            // Set back to active for roundtrip test
+            meta.ExpiryTimestamp = expiryActive.ToString("yyyy-MM-dd HH:mm:ss 'MYT (UTC+8)'");
+
+            bool ok = engine.ProcessVideoFrame(pe, masterPass, meta, null, out string err);
+            Assert.True(ok, "ProcessVideoFrame failed: " + err);
+
+            var extractRes = engine.ExtractFromVideoFrame(pe, masterPass);
+            Assert.True(extractRes.Success);
+            Assert.NotNull(extractRes.ForensicInfo);
+            Assert.Equal("10003", extractRes.ForensicInfo!.UserId);
+            Assert.Equal("John Doe", extractRes.ForensicInfo.UserName);
+            Assert.Equal(expectedSession, extractRes.ForensicInfo.SessionId);
+            Assert.Equal(expectedIp, extractRes.ForensicInfo.ClientIp);
+            Assert.Equal(expectedDevice, extractRes.ForensicInfo.DeviceFingerprint);
+            Assert.False(extractRes.ForensicInfo.CheckIfExpired(now));
+        }
+
+        [Fact]
+        public void VideoStego_LosslessVideoFile_RoundtripTest()
+        {
+            int w = 320, h = 240;
+            string tempVideo = Path.Combine(Path.GetTempPath(), $"test_lossless_{Guid.NewGuid():N}.avi");
+            try
+            {
+                var engine = new VideoForensicEngine();
+                using var writer = engine.CreateLosslessVideoWriter(tempVideo, 30, w, h);
+                Assert.True(writer.IsOpened(), "VideoWriter failed to open");
+
+                // Create a test frame
+                byte[] rgba = new byte[w * h * 4];
+                for (int i = 0; i < rgba.Length; i += 4)
+                {
+                    rgba[i + 0] = 120; // R
+                    rgba[i + 1] = 180; // G
+                    rgba[i + 2] = 220; // B
+                    rgba[i + 3] = 255; // A
+                }
+                var pe = new PixelEngine(w, h, rgba);
+                string testPassword = "TestSecretPassword123!";
+                string testMessage = "Hello Video Steganography World!";
+                var fullMask = new RoiMask(w, h);
+                fullMask.SetRectangle(0, 0, w, h, true);
+
+                var embedResult = EmbedWorkflow.Execute(pe, fullMask, testPassword, testMessage, null, RoiType.Full, 0, 0, w, h, null);
+                Assert.True(embedResult.Success, "EmbedWorkflow failed: " + embedResult.ErrorMessage);
+
+                using Mat modifiedMat = BmpHandler.PixelEngineToMat(pe);
+                using Mat bgrMat = new Mat();
+                Cv2.CvtColor(modifiedMat, bgrMat, ColorConversionCodes.BGRA2BGR);
+                writer.Write(bgrMat);
+                writer.Release();
+
+                // Now read it back
+                using var cap = new VideoCapture(tempVideo);
+                Assert.True(cap.IsOpened(), "VideoCapture failed to open written video");
+
+                using var readFrame = new Mat();
+                bool readOk = cap.Read(readFrame);
+                Assert.True(readOk && !readFrame.Empty(), "Failed to read back frame");
+
+                // Compare pixels
+                using Mat diff = new Mat();
+                Cv2.Absdiff(bgrMat, readFrame, diff);
+                Scalar sumDiff = Cv2.Sum(diff);
+                double totalPixelDiff = sumDiff.Val0 + sumDiff.Val1 + sumDiff.Val2;
+
+                PixelEngine readPe = BmpHandler.MatToPixelEngine(readFrame);
+                var extractResult = ExtractWorkflow.Execute(readPe, fullMask, testPassword, 0, null);
+
+                Assert.True(extractResult.Success, $"ExtractWorkflow failed: {extractResult.ErrorMessage}. Total pixel diff between written and read frame: {totalPixelDiff}");
+                Assert.Equal(testMessage, extractResult.Message);
+            }
+            finally
+            {
+                if (File.Exists(tempVideo)) try { File.Delete(tempVideo); } catch { }
+            }
+        }
+
+        [Fact]
+        public void VideoStego_FullMatrixAndAutoRoi_RoundtripTest()
+        {
+            int w = 640, h = 480;
+            string tempVideo = Path.Combine(Path.GetTempPath(), $"test_full_{Guid.NewGuid():N}.avi");
+            try
+            {
+                var engine = new VideoForensicEngine();
+                using var writer = engine.CreateLosslessVideoWriter(tempVideo, 30, w, h);
+
+                // Create a realistic frame (gradients and colors)
+                byte[] rgba = new byte[w * h * 4];
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        int idx = (y * w + x) * 4;
+                        rgba[idx + 0] = (byte)((x * 255) / w); // R
+                        rgba[idx + 1] = (byte)((y * 255) / h); // G
+                        rgba[idx + 2] = (byte)(((x + y) * 128) / (w + h)); // B
+                        rgba[idx + 3] = 255;
+                    }
+                }
+                var pe = new PixelEngine(w, h, rgba);
+                string password = "MySecretPassword!";
+                string message = "Confidential Video Message 2026";
+                var fullMask = new RoiMask(w, h);
+                fullMask.SetRectangle(0, 0, w, h, true);
+
+                // Video default config (3 bpp on R, G, B)
+                var customConfig = new CustomLsbConfig
+                {
+                    BitsR = new() { 0, 1, 2 },
+                    BitsG = new() { 0, 1, 2 },
+                    BitsB = new() { 0, 1, 2 }
+                };
+
+                RoiBorderMarker.AnalyzeRoi(fullMask, out int rx, out int ry, out int rw, out int rh, out _);
+                var embedResult = EmbedWorkflow.Execute(pe, fullMask, password, message, null, RoiType.Full, rx, ry, rw, rh, customConfig);
+                Assert.True(embedResult.Success, "Embed failed: " + embedResult.ErrorMessage);
+
+                using Mat modifiedMat = BmpHandler.PixelEngineToMat(pe);
+                using Mat bgrMat = new Mat();
+                Cv2.CvtColor(modifiedMat, bgrMat, ColorConversionCodes.BGRA2BGR);
+                writer.Write(bgrMat);
+                writer.Release();
+
+                // Now read back and test auto-detection without passing customConfig
+                using var cap = new VideoCapture(tempVideo);
+                using var readFrame = new Mat();
+                Assert.True(cap.Read(readFrame), "Failed to read frame");
+
+                PixelEngine readPe = BmpHandler.MatToPixelEngine(readFrame);
+
+                // If customConfig is null, auto-probe candidate configurations!
+                var candidateConfigs = new List<CustomLsbConfig?>
+                {
+                    null, // default 1 bpp
+                    new CustomLsbConfig { BitsR = new() { 0, 1, 2 }, BitsG = new() { 0, 1, 2 }, BitsB = new() { 0, 1, 2 } }, // 3 bpp full matrix
+                    new CustomLsbConfig { BitsR = new() { 0, 1 }, BitsG = new() { 0, 1 }, BitsB = new() { 0, 1 } }, // 2 bpp
+                    new CustomLsbConfig { BitsR = new() { 0, 1, 2 }, BitsG = new(), BitsB = new() { 0, 1, 2 } }, // green immune
+                    new CustomLsbConfig { BitsR = new() { 0 }, BitsG = new() { 0 }, BitsB = new() { 0 } } // 1 bpp explicit
+                };
+
+                ExtractWorkflow.ExtractResult? autoResult = null;
+                foreach (var cfg in candidateConfigs)
+                {
+                    var cand = ExtractWorkflow.Execute(readPe, null, password, 0, cfg);
+                    if (cand.Success)
+                    {
+                        autoResult = cand;
+                        break;
+                    }
+                    cand = ExtractWorkflow.Execute(readPe, fullMask, password, 0, cfg);
+                    if (cand.Success)
+                    {
+                        autoResult = cand;
+                        break;
+                    }
+                }
+
+                Assert.NotNull(autoResult);
+                Assert.True(autoResult.Success, "Auto-probing candidate configs succeeded!");
+                Assert.Equal(message, autoResult.Message);
+            }
+            finally
+            {
+                if (File.Exists(tempVideo)) try { File.Delete(tempVideo); } catch { }
+            }
+        }
+
+        [Fact]
+        public void VideoSecretExtraction_MismatchedMatrix_StrictlyFails()
+        {
+            string tempVideo = Path.Combine(Path.GetTempPath(), $"karls_matrix_mismatch_{Guid.NewGuid():N}.avi");
+            try
+            {
+                int w = 320;
+                int h = 240;
+                byte[] rgba = new byte[w * h * 4];
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        int idx = (y * w + x) * 4;
+                        rgba[idx + 0] = (byte)((x * 255) / w);
+                        rgba[idx + 1] = (byte)((y * 255) / h);
+                        rgba[idx + 2] = (byte)(((x + y) * 128) / (w + h));
+                        rgba[idx + 3] = 255;
+                    }
+                }
+                var pe = new PixelEngine(w, h, rgba);
+                string password = "MatrixStrictTest123!";
+                string message = "TOP SECRET: STRICT BIT PLANE ENFORCEMENT";
+
+                var fullMask = new RoiMask(w, h);
+                fullMask.SetRectangle(0, 0, w, h, true);
+
+                // Embedded using 9 bpp Full Matrix
+                var embedConfig = new CustomLsbConfig
+                {
+                    BitsR = new() { 0, 1, 2 },
+                    BitsG = new() { 0, 1, 2 },
+                    BitsB = new() { 0, 1, 2 }
+                };
+
+                RoiBorderMarker.AnalyzeRoi(fullMask, out int rx, out int ry, out int rw, out int rh, out _);
+                var embedRes = EmbedWorkflow.Execute(pe, fullMask, password, message, null, RoiType.Full, rx, ry, rw, rh, embedConfig);
+                Assert.True(embedRes.Success, "Embedding succeeded");
+
+                using var writer = new VideoWriter(tempVideo, FourCC.FromString("FFV1"), 10, new Size(w, h), true);
+                using Mat modifiedMat = BmpHandler.PixelEngineToMat(pe);
+                using Mat bgrMat = new Mat();
+                Cv2.CvtColor(modifiedMat, bgrMat, ColorConversionCodes.BGRA2BGR);
+                writer.Write(bgrMat);
+                writer.Release();
+
+                // Read frame back
+                using var cap = new VideoCapture(tempVideo);
+                using var readFrame = new Mat();
+                Assert.True(cap.Read(readFrame), "Frame read failed");
+                PixelEngine readPe = BmpHandler.MatToPixelEngine(readFrame);
+
+                // 1. Mismatched matrix: 7 bpp (BitsR=[0,1], BitsG=[0,1], BitsB=[0,1,2])
+                var mismatchedConfig = new CustomLsbConfig
+                {
+                    BitsR = new() { 0, 1 },
+                    BitsG = new() { 0, 1 },
+                    BitsB = new() { 0, 1, 2 }
+                };
+
+                var failResult = ExtractWorkflow.Execute(readPe, fullMask, password, 0, mismatchedConfig);
+                Assert.False(failResult.Success, "Extraction MUST FAIL when bit-plane matrix does not match embedded matrix!");
+
+                // 2. Matching matrix: 9 bpp Full Matrix
+                var matchingResult = ExtractWorkflow.Execute(readPe, fullMask, password, 0, embedConfig);
+                Assert.True(matchingResult.Success, "Extraction MUST SUCCEED when bit-plane matrix matches!");
+                Assert.Equal(message, matchingResult.Message);
+            }
+            finally
+            {
+                if (File.Exists(tempVideo)) try { File.Delete(tempVideo); } catch { }
+            }
+        }
+
+        [Fact]
+        public void VideoLosslessWriter_UntouchedFrame_HasZeroDiff()
+        {
+            var engine = new VideoForensicEngine();
+            string tempVideo = Path.Combine(Path.GetTempPath(), $"lossless_test_{Guid.NewGuid():N}.avi");
+            try
+            {
+                int w = 120, h = 120;
+                using var writer = engine.CreateLosslessVideoWriter(tempVideo, 30, w, h);
+                using var origMat = new Mat(h, w, MatType.CV_8UC3, new Scalar(45, 120, 210));
+                writer.Write(origMat);
+                writer.Release();
+
+                using var cap = new VideoCapture(tempVideo);
+                using var readMat = new Mat();
+                Assert.True(cap.Read(readMat), "Read frame failed");
+
+                using var diffMat = new Mat();
+                Cv2.Absdiff(origMat, readMat, diffMat);
+                Scalar sum = Cv2.Sum(diffMat);
+                Assert.Equal(0, sum.Val0 + sum.Val1 + sum.Val2);
+            }
+            finally
+            {
+                if (File.Exists(tempVideo)) try { File.Delete(tempVideo); } catch { }
+            }
+        }
+
+        [Fact]
+        public void VideoSecretExtraction_AiDetection_RoundTrip()
+        {
+            var engine = new VideoForensicEngine();
+            string tempVideo = Path.Combine(Path.GetTempPath(), $"vid_ai_test_{Guid.NewGuid():N}.avi");
+            try
+            {
+                int w = 160, h = 160;
+                string password = "TestPasswordAi123!";
+                string secretMsg = "HELLO_AI_SECRET_VIDEO";
+
+                // Create an organic silhouette mask in center
+                var maskData = new bool[w * h];
+                for (int y = 30; y < 130; y++)
+                {
+                    for (int x = 40; x < 120; x++)
+                    {
+                        // Circle/oval shape
+                        double dx = (x - 80) / 35.0;
+                        double dy = (y - 80) / 45.0;
+                        if (dx * dx + dy * dy <= 1.0)
+                        {
+                            maskData[y * w + x] = true;
+                        }
+                    }
+                }
+                var aiMask = new RoiMask(w, h, maskData);
+                aiMask.IsOrganicSilhouette = true;
+
+                using var writer = engine.CreateLosslessVideoWriter(tempVideo, 30, w, h);
+                for (int f = 0; f < 35; f++)
+                {
+                    using var mat = new Mat(h, w, MatType.CV_8UC3, new Scalar(100, 150, 200));
+                    if (f == 30)
+                    {
+                        PixelEngine pe = BmpHandler.MatToPixelEngine(mat);
+                        RoiBorderMarker.AnalyzeRoi(aiMask, out int rx, out int ry, out int rw, out int rh, out _);
+                        var embedRes = EmbedWorkflow.Execute(pe, aiMask, password, secretMsg, null, RoiType.AiDetection, rx, ry, rw, rh, null);
+                        Assert.True(embedRes.Success, "Embedding must succeed");
+
+                        using Mat modMat = BmpHandler.PixelEngineToMat(pe);
+                        using Mat bgrMat = new Mat();
+                        Cv2.CvtColor(modMat, bgrMat, ColorConversionCodes.BGRA2BGR);
+                        writer.Write(bgrMat);
+                    }
+                    else
+                    {
+                        writer.Write(mat);
+                    }
+                }
+                writer.Release();
+
+                // Now test extraction on video
+                using var cap = new VideoCapture(tempVideo);
+                Assert.True(cap.IsOpened(), "Capture must open");
+
+                using var frame = new Mat();
+                int frameIdx = 0;
+                ExtractWorkflow.ExtractResult? res = null;
+                var candidateFrames = new HashSet<int> { 30, 60, 90, 120, 150, 0 };
+
+                while (cap.Read(frame) && !frame.Empty() && frameIdx <= 35)
+                {
+                    if (candidateFrames.Contains(frameIdx))
+                    {
+                        PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
+                        // Extract with explicit AI mask
+                        var cand = ExtractWorkflow.Execute(pe, aiMask, password);
+                        if (cand.Success)
+                        {
+                            res = cand;
+                            break;
+                        }
+                    }
+                    frameIdx++;
+                }
+
+                Assert.NotNull(res);
+                Assert.True(res.Success, "Extraction must succeed on frame 30");
+                Assert.Equal(secretMsg, res.Message);
+            }
+            finally
+            {
+                if (File.Exists(tempVideo)) try { File.Delete(tempVideo); } catch { }
+            }
+        }
+
+        [Fact]
+        public void AnalyzeVideoIntervalCapacity_FindsMinimumValidFrame_BasedOnTemporalInterval()
+        {
+            string tempVideo = Path.Combine(Path.GetTempPath(), $"test_interval_cap_{Guid.NewGuid():N}.avi");
+            try
+            {
+                var engine = new VideoForensicEngine();
+                int w = 200, h = 200;
+                using var writer = engine.CreateLosslessVideoWriter(tempVideo, 30, w, h);
+
+                // Frame 0, 2, 4: High-edge grid across entire frame (largest Canny ROI)
+                // Frame 1: Small 40x40 center edge box (smallest Canny ROI -> bottleneck for interval=1)
+                // Frame 3: Medium 100x100 center edge box (medium Canny ROI -> bottleneck for interval=3)
+                for (int f = 0; f < 5; f++)
+                {
+                    using var mat = new Mat(h, w, MatType.CV_8UC3, new Scalar(128, 128, 128));
+                    if (f == 0 || f == 2 || f == 4)
+                    {
+                        for (int y = 10; y < h - 10; y += 14)
+                        {
+                            Cv2.Rectangle(mat, new Rect(10, y, w - 20, 6), new Scalar(255, 255, 255), -1);
+                        }
+                    }
+                    else if (f == 1)
+                    {
+                        Cv2.Rectangle(mat, new Rect(80, 80, 40, 40), new Scalar(255, 255, 255), -1);
+                    }
+                    else if (f == 3)
+                    {
+                        Cv2.Rectangle(mat, new Rect(50, 50, 100, 100), new Scalar(255, 255, 255), -1);
+                    }
+                    writer.Write(mat);
+                }
+                writer.Release();
+
+                byte[] key = KeyDerivation.DeriveKey("IntervalCapKey123!", Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+                string sessionKey = "test_vsid_" + Guid.NewGuid().ToString("N");
+
+                var resInt1 = VideoIntervalCapacityAnalyzer.AnalyzeVideoIntervalCapacityFromFile(
+                    tempVideo, 1, "canny", 0, 0, 0, 0, key, null, sessionKey);
+
+                Assert.True(resInt1.Success);
+                Assert.True(resInt1.UsedIntervalScan);
+                Assert.Equal(5, resInt1.EstimatedEmbeddedFrames);
+                Assert.Equal(5, resInt1.ValidEmbeddedFrames);
+                Assert.Equal(0, resInt1.SkippedEmptyFrames);
+                Assert.Equal(1, resInt1.MinFrameIndex);
+                Assert.True(resInt1.SingleFrameCapacityBytes > 0);
+                Assert.True(resInt1.SingleFrameCapacityBytes < resInt1.MaxFrameCapacityBytes);
+
+                var resInt3 = VideoIntervalCapacityAnalyzer.AnalyzeVideoIntervalCapacityFromFile(
+                    tempVideo, 3, "canny", 0, 0, 0, 0, key, null, sessionKey);
+
+                Assert.True(resInt3.Success);
+                Assert.Equal(2, resInt3.EstimatedEmbeddedFrames); // Frames 0 and 3
+                Assert.Equal(3, resInt3.MinFrameIndex);
+                Assert.True(resInt3.SingleFrameCapacityBytes > resInt1.SingleFrameCapacityBytes);
+                Assert.True(resInt3.RoiCoveragePercent > resInt1.RoiCoveragePercent);
+
+                var resInt2 = VideoIntervalCapacityAnalyzer.AnalyzeVideoIntervalCapacityFromFile(
+                    tempVideo, 2, "canny", 0, 0, 0, 0, key, null, sessionKey);
+
+                Assert.True(resInt2.Success);
+                Assert.Equal(3, resInt2.EstimatedEmbeddedFrames); // Frames 0, 2, 4
+                Assert.True(resInt2.MinFrameIndex == 0 || resInt2.MinFrameIndex == 2 || resInt2.MinFrameIndex == 4);
+                Assert.True(resInt2.SingleFrameCapacityBytes > resInt3.SingleFrameCapacityBytes);
+                Assert.True(resInt2.RoiCoveragePercent > resInt3.RoiCoveragePercent);
+            }
+            finally
+            {
+                if (File.Exists(tempVideo)) try { File.Delete(tempVideo); } catch { }
+            }
+        }
+
+        [Fact]
+        public void KarlsSelector_DecideTotalBits_MatchesDecideIdentically()
+        {
+            byte[] key = KeyDerivation.DeriveKey("FastPathEquivKey!", Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+            var configs = new CustomLsbConfig?[]
+            {
+                null,
+                new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = true, BitsR = new() { 0, 1, 2 }, BitsG = new() { 0, 1, 2 }, BitsB = new() { 0, 1, 2 } },
+                new CustomLsbConfig { EnableR = true, EnableG = false, EnableB = true, BitsR = new() { 0, 1, 2 }, BitsG = new(), BitsB = new() { 0, 2 } },
+                new CustomLsbConfig { EnableR = true, EnableG = true, EnableB = true, BitsR = new() { 0 }, BitsG = new() { 0 }, BitsB = new() { 0 } },
+                new CustomLsbConfig { EnableR = false, EnableG = false, EnableB = true, BitsR = new(), BitsG = new(), BitsB = new() { 0, 1, 2 } },
+                new CustomLsbConfig { EnableR = false, EnableG = false, EnableB = false, BitsR = new(), BitsG = new(), BitsB = new() }
+            };
+
+            foreach (var cfg in configs)
+            {
+                var norm = cfg != null ? new KarlsSelector.NormalizedCustomConfig(cfg) : null;
+                foreach (ComplexityLevel level in Enum.GetValues(typeof(ComplexityLevel)))
+                {
+                    for (int y = 0; y < 8; y++)
+                    {
+                        for (int x = 0; x < 12; x++)
+                        {
+                            int expected = KarlsSelector.Decide(key, x, y, level, cfg).TotalBits;
+                            int actual = KarlsSelector.DecideTotalBits(key, x, y, level, norm);
+                            Assert.Equal(expected, actual);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
