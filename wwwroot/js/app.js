@@ -6642,6 +6642,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const roiMode = document.querySelector('input[name="video-embed-roi-mode"]:checked')?.value || 'full';
             const frameInterval = getSelectedFrameInterval();
             const outputFormat = document.querySelector('input[name="video-output-format"]:checked')?.value || 'mp4';
+            const preserveAudio = document.getElementById('video-preserve-audio')?.checked !== false;
             const password = pwdInput?.value || '';
             const karlsConfigJson = JSON.stringify(getVideoKarlsConfig());
 
@@ -6666,6 +6667,7 @@ document.addEventListener('DOMContentLoaded', () => {
             formData.append('karlsConfig', karlsConfigJson);
             formData.append('frameInterval', frameInterval);
             formData.append('outputFormat', outputFormat);
+            formData.append('preserveAudio', preserveAudio ? 'true' : 'false');
             if (videoEmbedState.videoSessionId) {
                 formData.append('videoSessionId', videoEmbedState.videoSessionId);
             }
@@ -6715,6 +6717,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('video-result-injected').textContent = `${data.embeddedFrames || data.injectedFrames || 0} frames`;
                 document.getElementById('video-result-filesize').textContent = formatBytes(resultBlob.size);
                 document.getElementById('video-result-psnr').textContent = (data.avgPsnr || data.psnr) ? `${(data.avgPsnr || data.psnr).toFixed(2)} dB` : 'High Fidelity';
+                const audioEl = document.getElementById('video-result-audio');
+                if (audioEl) {
+                    if (data.audioPreserved) {
+                        audioEl.textContent = `🔊 Preserved (${data.audioCodecInfo || 'Lossless Remux'})`;
+                        audioEl.style.color = 'var(--accent-green)';
+                    } else if (data.sourceHasAudio) {
+                        audioEl.textContent = `🔇 ${data.audioCodecInfo || 'Silent fallback'}`;
+                        audioEl.style.color = 'var(--text-secondary)';
+                    } else {
+                        audioEl.textContent = `🔇 ${data.audioCodecInfo || 'No source audio'}`;
+                        audioEl.style.color = 'var(--text-secondary)';
+                    }
+                }
 
                 const resultPlayer = document.getElementById('video-result-player');
                 if (resultPlayer) {

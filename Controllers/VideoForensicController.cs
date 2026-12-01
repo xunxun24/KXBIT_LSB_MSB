@@ -79,21 +79,7 @@ namespace FypKarls.Controllers
             return File(cached.Data, cached.ContentType, fileName, enableRangeProcessing: true);
         }
 
-        private static string ResolveFfmpegPath()
-        {
-            string[] candidates = new[]
-            {
-                @"C:\ffmpeg\bin\ffmpeg.exe",
-                @"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
-                "ffmpeg.exe",
-                "ffmpeg"
-            };
-            foreach (var c in candidates)
-            {
-                if (System.IO.File.Exists(c)) return c;
-            }
-            return "ffmpeg";
-        }
+        private static string ResolveFfmpegPath() => VideoAudioPreserver.ResolveFfmpegPath();
 
         private string? GenerateWebPreviewUrl(string inputVideoPath)
         {
@@ -105,7 +91,7 @@ namespace FypKarls.Controllers
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = ffmpegPath,
-                    Arguments = $"-y -i \"{inputVideoPath}\" -c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart \"{tempPreviewMp4}\"",
+                    Arguments = $"-y -i \"{inputVideoPath}\" -c:v libx264 -pix_fmt yuv420p -preset ultrafast -c:a aac -b:a 128k -movflags +faststart \"{tempPreviewMp4}\"",
                     RedirectStandardOutput = false,
                     RedirectStandardError = false,
                     UseShellExecute = false,
@@ -119,7 +105,7 @@ namespace FypKarls.Controllers
                     {
                         try { proc.Kill(); } catch { }
                     }
-                    if (proc.ExitCode == 0 && System.IO.File.Exists(tempPreviewMp4) && new System.IO.FileInfo(tempPreviewMp4).Length > 0)
+                    if (exited && proc.ExitCode == 0 && System.IO.File.Exists(tempPreviewMp4) && new System.IO.FileInfo(tempPreviewMp4).Length > 0)
                     {
                         byte[] previewBytes = System.IO.File.ReadAllBytes(tempPreviewMp4);
                         string previewKey = "vid_preview_" + Guid.NewGuid().ToString("N");
@@ -1214,7 +1200,8 @@ namespace FypKarls.Controllers
             [FromForm] string? configJson = null,
             [FromForm] int frameInterval = 30,
             [FromForm] string? outputFormat = "mp4",
-            [FromForm] string? videoSessionId = null)
+            [FromForm] string? videoSessionId = null,
+            [FromForm] bool preserveAudio = true)
         {
             if (videoFile == null || videoFile.Length == 0)
                 return BadRequest(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "No carrier video uploaded." });
@@ -1439,6 +1426,11 @@ namespace FypKarls.Controllers
                     });
                 }
 
+                // Losslessly merge original audio stream via FFmpeg (-c:v copy guarantees 100% LSB preservation)
+                AudioPreserveResult audioResult = preserveAudio
+                    ? VideoAudioPreserver.TryPreserveAudio(tempOut, tempIn)
+                    : new AudioPreserveResult(false, false, "Disabled by user");
+
                 byte[] outVideoBytes = System.IO.File.ReadAllBytes(tempOut);
                 string outName = $"stego_{Path.GetFileNameWithoutExtension(videoFile.FileName)}{outExt}";
                 string cacheKey = "vid_stego_" + Guid.NewGuid().ToString("N");
@@ -1472,7 +1464,10 @@ namespace FypKarls.Controllers
                     TotalVideoCapacityBytes = totalVidCapacity,
                     AvgPsnr = avgPsnr,
                     HasLogo = logoBytes != null && logoBytes.Length > 0,
-                    RoiCoveragePercent = Math.Round(actualMinCov, 2)
+                    RoiCoveragePercent = Math.Round(actualMinCov, 2),
+                    AudioPreserved = audioResult.AudioPreserved,
+                    SourceHasAudio = audioResult.SourceHasAudio,
+                    AudioCodecInfo = audioResult.AudioCodecInfo
                 });
             }
             catch (Exception ex)

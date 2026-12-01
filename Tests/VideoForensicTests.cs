@@ -652,5 +652,110 @@ namespace FypKarls.Tests
                 }
             }
         }
+
+        [Fact]
+        public void VideoAudioPreserver_SilentSource_ReportsNoAudioAndLeavesAviIntact()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), $"karls_audiotest_silent_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            string aviOut = Path.Combine(tempDir, "stego.avi");
+            string silentSrc = Path.Combine(tempDir, "source.avi");
+            try
+            {
+                var engine = new VideoForensicEngine();
+                using (var w1 = engine.CreateLosslessVideoWriter(aviOut, 15, 64, 64))
+                using (var w2 = engine.CreateLosslessVideoWriter(silentSrc, 15, 64, 64))
+                using (var mat = new Mat(64, 64, MatType.CV_8UC3, new Scalar(90, 120, 150)))
+                {
+                    w1.Write(mat);
+                    w2.Write(mat);
+                }
+
+                var res = VideoAudioPreserver.TryPreserveAudio(aviOut, silentSrc);
+                Assert.False(res.SourceHasAudio);
+                Assert.False(res.AudioPreserved);
+                Assert.True(File.Exists(aviOut));
+                Assert.True(new FileInfo(aviOut).Length > 0);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void VideoAudioPreserver_AudioSource_PreservesAudioAndLsbPayloadBitPerfectly()
+        {
+            string ffmpeg = VideoAudioPreserver.ResolveFfmpegPath();
+            string tempDir = Path.Combine(Path.GetTempPath(), $"karls_audiotest_mux_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            string stegoAvi = Path.Combine(tempDir, "stego.avi");
+            string sourceMp4 = Path.Combine(tempDir, "source_with_audio.mp4");
+
+            try
+            {
+                // 1. Create a carrier video with a real AAC audio track via FFmpeg
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = ffmpeg,
+                    Arguments = $"-y -f lavfi -i color=c=blue:s=160x120:d=0.4:r=10 -f lavfi -i sine=frequency=440:duration=0.4 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \"{sourceMp4}\"",
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using (var proc = System.Diagnostics.Process.Start(psi))
+                {
+                    Assert.NotNull(proc);
+                    string stderr = proc!.StandardError.ReadToEnd();
+                    bool exited = proc.WaitForExit(15000);
+                    Assert.True(exited, $"FFmpeg timed out: {stderr}");
+                    Assert.Equal(0, proc.ExitCode);
+                }
+
+                // 2. Embed secret payload into frame pixels and write lossless FFV1 AVI
+                int w = 160, h = 120;
+                var pe = new PixelEngine(w, h);
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        pe.SetPixel(x, y, new Pixel32((byte)((x * 3) % 255), (byte)((y * 5) % 255), 140, 255));
+
+                var fullMask = new RoiMask(w, h);
+                fullMask.SetRectangle(0, 0, w, h, true);
+                const string secretText = "Top Secret Audio Video Sync Test!";
+                const string password = "AudioMuxPassword123!";
+                var embedRes = EmbedWorkflow.Execute(pe, fullMask, password, secretText);
+                Assert.True(embedRes.Success);
+
+                var engine = new VideoForensicEngine();
+                using (var writer = engine.CreateLosslessVideoWriter(stegoAvi, 10, w, h))
+                using (var bgra = BmpHandler.PixelEngineToMat(pe))
+                using (var bgr = new Mat())
+                {
+                    Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);
+                    for (int i = 0; i < 4; i++) writer.Write(bgr);
+                }
+
+                // 3. Preserve audio track via FFmpeg -c:v copy
+                var muxRes = VideoAudioPreserver.TryPreserveAudio(stegoAvi, sourceMp4, ffmpeg);
+                Assert.True(muxRes.SourceHasAudio);
+                Assert.True(muxRes.AudioPreserved, muxRes.ErrorMessage ?? muxRes.AudioCodecInfo);
+                Assert.NotNull(VideoAudioPreserver.DetectSourceAudioCodec(stegoAvi, ffmpeg));
+
+                // 4. Verify OpenCV still decodes exact LSB payload bit-perfectly after audio remux
+                using var cap = new VideoCapture(stegoAvi);
+                Assert.True(cap.IsOpened());
+                using var frame0 = new Mat();
+                Assert.True(cap.Read(frame0) && !frame0.Empty());
+                var peOut = BmpHandler.MatToPixelEngine(frame0);
+                var extractRes = ExtractWorkflow.Execute(peOut, fullMask, password);
+                Assert.True(extractRes.Success, extractRes.ErrorMessage);
+                Assert.True(extractRes.IntegrityVerified);
+                Assert.Equal(secretText, extractRes.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

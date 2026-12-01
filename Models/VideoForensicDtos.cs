@@ -208,6 +208,9 @@ namespace FypKarls.Models
         public double AvgPsnr { get; set; }
         public bool HasLogo { get; set; }
         public double RoiCoveragePercent { get; set; }
+        public bool AudioPreserved { get; set; }
+        public bool SourceHasAudio { get; set; }
+        public string? AudioCodecInfo { get; set; }
         public string? ErrorMessage { get; set; }
     }
 
