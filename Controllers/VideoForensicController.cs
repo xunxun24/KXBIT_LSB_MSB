@@ -24,7 +24,7 @@ namespace FypKarls.Controllers
     [Route("api/videoforensic")]
     public class VideoForensicController : ControllerBase
     {
-        private static readonly ConcurrentDictionary<string, (byte[] Data, string ContentType, DateTime CreatedAt)> _downloadCache = new();
+        private static readonly ConcurrentDictionary<string, (string FilePath, string ContentType, long Length, DateTime CreatedAt)> _downloadCache = new();
         private readonly VideoForensicEngine _engine;
 
         public VideoForensicController()
@@ -32,51 +32,85 @@ namespace FypKarls.Controllers
             _engine = new VideoForensicEngine();
         }
 
-        private static void CacheDownloadData(string key, byte[] data, string contentType)
+        private static string GetDownloadCacheDir()
         {
-            var cutoff = DateTime.UtcNow.AddMinutes(-15);
-            long totalBytes = data.Length;
+            string dir = Path.Combine(Path.GetTempPath(), "karls_dl_cache");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static void CleanupDownloadCache(long incomingBytes)
+        {
+            var cutoff = DateTime.UtcNow.AddMinutes(-20);
+            long totalBytes = incomingBytes;
             foreach (var kv in _downloadCache)
             {
-                if (kv.Value.CreatedAt < cutoff)
+                if (kv.Value.CreatedAt < cutoff || !System.IO.File.Exists(kv.Value.FilePath))
                 {
-                    _downloadCache.TryRemove(kv.Key, out _);
+                    if (_downloadCache.TryRemove(kv.Key, out var expired))
+                    {
+                        try { if (System.IO.File.Exists(expired.FilePath)) System.IO.File.Delete(expired.FilePath); } catch { }
+                    }
                 }
                 else
                 {
-                    totalBytes += kv.Value.Data.Length;
+                    totalBytes += kv.Value.Length;
                 }
             }
 
-            // Cap in-memory download cache (~96 MB) so small containers (e.g. Render 512MB) never OOM
-            const long maxCacheBytes = 96L * 1024 * 1024;
+            // Disk-backed cap (~1.5 GB) prevents RAM OOM on 512MB containers while never evicting large videos mid-request
+            const long maxCacheBytes = 1536L * 1024 * 1024;
             if (totalBytes > maxCacheBytes && _downloadCache.Count > 0)
             {
-                var oldest = new List<KeyValuePair<string, (byte[] Data, string ContentType, DateTime CreatedAt)>>(_downloadCache);
+                var oldest = new List<KeyValuePair<string, (string FilePath, string ContentType, long Length, DateTime CreatedAt)>>(_downloadCache);
                 oldest.Sort((a, b) => a.Value.CreatedAt.CompareTo(b.Value.CreatedAt));
                 foreach (var item in oldest)
                 {
                     if (totalBytes <= maxCacheBytes) break;
                     if (_downloadCache.TryRemove(item.Key, out var removed))
                     {
-                        totalBytes -= removed.Data.Length;
+                        totalBytes -= removed.Length;
+                        try { if (System.IO.File.Exists(removed.FilePath)) System.IO.File.Delete(removed.FilePath); } catch { }
                     }
                 }
             }
+        }
 
-            _downloadCache[key] = (data, contentType, DateTime.UtcNow);
+        private static void CacheDownloadData(string key, byte[] data, string contentType, string ext = ".bin")
+        {
+            CleanupDownloadCache(data.Length);
+            string filePath = Path.Combine(GetDownloadCacheDir(), $"{key}{ext}");
+            System.IO.File.WriteAllBytes(filePath, data);
+            _downloadCache[key] = (filePath, contentType, data.Length, DateTime.UtcNow);
+        }
+
+        private static long CacheDownloadFile(string key, string sourcePath, string contentType, string ext, bool moveSource = true)
+        {
+            long len = new FileInfo(sourcePath).Length;
+            CleanupDownloadCache(len);
+            string destPath = Path.Combine(GetDownloadCacheDir(), $"{key}{ext}");
+            if (moveSource)
+            {
+                System.IO.File.Move(sourcePath, destPath, overwrite: true);
+            }
+            else
+            {
+                System.IO.File.Copy(sourcePath, destPath, overwrite: true);
+            }
+            _downloadCache[key] = (destPath, contentType, len, DateTime.UtcNow);
+            return len;
         }
 
         [HttpGet("download")]
         public IActionResult DownloadFile([FromQuery] string key, [FromQuery] string? name)
         {
-            if (string.IsNullOrWhiteSpace(key) || !_downloadCache.TryGetValue(key, out var cached))
+            if (string.IsNullOrWhiteSpace(key) || !_downloadCache.TryGetValue(key, out var cached) || !System.IO.File.Exists(cached.FilePath))
             {
                 return NotFound(new { success = false, errorMessage = "Download file expired or not found." });
             }
 
             string fileName = !string.IsNullOrWhiteSpace(name) ? name : "download.avi";
-            return File(cached.Data, cached.ContentType, fileName, enableRangeProcessing: true);
+            return PhysicalFile(cached.FilePath, cached.ContentType, fileName, enableRangeProcessing: true);
         }
 
         private static string ResolveFfmpegPath() => VideoAudioPreserver.ResolveFfmpegPath();
@@ -107,9 +141,8 @@ namespace FypKarls.Controllers
                     }
                     if (exited && proc.ExitCode == 0 && System.IO.File.Exists(tempPreviewMp4) && new System.IO.FileInfo(tempPreviewMp4).Length > 0)
                     {
-                        byte[] previewBytes = System.IO.File.ReadAllBytes(tempPreviewMp4);
                         string previewKey = "vid_preview_" + Guid.NewGuid().ToString("N");
-                        CacheDownloadData(previewKey, previewBytes, "video/mp4");
+                        CacheDownloadFile(previewKey, tempPreviewMp4, "video/mp4", ".mp4", moveSource: true);
                         return $"/api/videoid/download?key={previewKey}&name=preview.mp4";
                     }
                 }
@@ -1151,10 +1184,9 @@ namespace FypKarls.Controllers
                 string newSessionId = VideoIntervalCapacityAnalyzer.RegisterUploadedVideo(trimRes.OutputPath, trimmedFileName);
                 registeredOutput = true;
 
-                byte[] trimmedBytes = System.IO.File.ReadAllBytes(trimRes.OutputPath);
                 string cacheKey = "vid_trim_" + Guid.NewGuid().ToString("N");
                 string mimeType = outExt == ".avi" ? "video/avi" : "video/mp4";
-                CacheDownloadData(cacheKey, trimmedBytes, mimeType);
+                long trimmedFileSize = CacheDownloadFile(cacheKey, trimRes.OutputPath, mimeType, outExt, moveSource: false);
                 string trimmedUrl = $"/api/videoid/download?key={cacheKey}&name={Uri.EscapeDataString(trimmedFileName)}";
                 string? webPreviewUrl = outExt == ".mp4" ? trimmedUrl : GenerateWebPreviewUrl(trimRes.OutputPath);
 
@@ -1179,7 +1211,7 @@ namespace FypKarls.Controllers
                     TrimmedVideoUrl = trimmedUrl,
                     WebPreviewUrl = webPreviewUrl,
                     FileName = trimmedFileName,
-                    FileSizeBytes = trimmedBytes.Length,
+                    FileSizeBytes = trimmedFileSize,
                     FrameBase64 = frameBase64,
                     Width = trimRes.Width,
                     Height = trimRes.Height,
@@ -1611,19 +1643,20 @@ namespace FypKarls.Controllers
                     ? VideoAudioPreserver.TryPreserveAudio(tempOut, tempIn)
                     : new AudioPreserveResult(false, false, "Disabled by user");
 
-                byte[] outVideoBytes = System.IO.File.ReadAllBytes(tempOut);
+                // Generate browser-compatible H.264 MP4 web preview BEFORE moving tempOut into disk download cache
+                string? webPreviewUrl = GenerateWebPreviewUrl(tempOut);
+
+                long outSize = new FileInfo(tempOut).Length;
+                string videoBase64 = outSize <= 8_000_000
+                    ? $"data:{(outExt == ".mp4" ? "video/mp4" : "video/avi")};base64," + Convert.ToBase64String(System.IO.File.ReadAllBytes(tempOut))
+                    : "";
+
                 string outName = $"stego_{Path.GetFileNameWithoutExtension(sourceFileName)}{outExt}";
                 string cacheKey = "vid_stego_" + Guid.NewGuid().ToString("N");
                 string mimeType = outExt == ".mp4" ? "video/mp4" : "video/avi";
-                CacheDownloadData(cacheKey, outVideoBytes, mimeType);
+                CacheDownloadFile(cacheKey, tempOut, mimeType, outExt, moveSource: true);
 
-                string stegoVideoUrl = $"/api/videoid/download?key={cacheKey}&name={outName}";
-                string videoBase64 = outVideoBytes.Length <= 12_000_000
-                    ? $"data:{mimeType};base64," + Convert.ToBase64String(outVideoBytes)
-                    : "";
-
-                // Generate browser-compatible H.264 MP4 web preview so HTML5 <video> can play smoothly
-                string? webPreviewUrl = GenerateWebPreviewUrl(tempOut);
+                string stegoVideoUrl = $"/api/videoid/download?key={cacheKey}&name={Uri.EscapeDataString(outName)}";
 
                 double avgPsnr = embeddedCount > 0 ? Math.Round(totalPsnr / embeddedCount, 2) : 75.0;
                 int finalMinCap = actualMinCap < int.MaxValue ? actualMinCap : singleFrameCap;

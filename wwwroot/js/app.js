@@ -7105,6 +7105,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     const dlRes = await fetch(dlUrl);
                     if (dlRes.ok) {
                         resultBlob = await dlRes.blob();
+                    } else {
+                        const errDetail = await dlRes.text().catch(() => '');
+                        throw new Error(`Could not retrieve generated stego video stream (HTTP ${dlRes.status}${errDetail ? ' - ' + errDetail : ''}).`);
                     }
                 }
 
