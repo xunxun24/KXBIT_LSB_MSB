@@ -2,20 +2,25 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
-# Copy project file and restore
+# Copy project file and restore for Linux x64
 COPY ["FypKarls.csproj", "./"]
-RUN dotnet restore "FypKarls.csproj"
+RUN dotnet restore "FypKarls.csproj" -r linux-x64
 
-# Copy source code and publish portable Linux DLL
+# Copy source code and publish Linux x64 framework-dependent app
 COPY . .
-RUN dotnet publish "FypKarls.csproj" -c Release -o /app/publish /p:UseAppHost=false
+RUN dotnet publish "FypKarls.csproj" -c Release -r linux-x64 --self-contained false --no-restore -o /app/publish /p:UseAppHost=false
 
 # Runtime image with OpenCV, SkiaSharp, Magick.NET, ONNX Runtime & FFmpeg support
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app
 
-# Install native Linux dependencies (Debian 12 Bookworm compatible)
+# Install native Linux dependencies required by OpenCvSharp4 (libOpenCvSharpExtern.so) & FFmpeg
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    libatomic1 \
+    libfreetype6 \
+    libharfbuzz0b \
+    libdrm2 \
+    libx11-6 \
     libgl1 \
     libglib2.0-0 \
     libgtk-3-0 \
@@ -27,8 +32,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=build /app/publish .
 
+# Verify all native .so dependencies resolve cleanly at image build time
+RUN echo "/app" > /etc/ld.so.conf.d/app.conf && ldconfig && \
+    for f in /app/*.so /app/runtimes/linux-x64/native/*.so; do \
+      if [ -f "$f" ]; then \
+        echo "Checking $f..."; \
+        ldd "$f"; \
+        if ldd "$f" | grep -q "not found"; then echo "Missing shared lib in $f"; exit 1; fi; \
+      fi; \
+    done
+
 # Tune .NET GC for 512MB container memory limits (Render Free Tier)
-ENV DOTNET_GCHeapHardLimit=0x16000000
+ENV LD_LIBRARY_PATH=/app
+ENV DOTNET_GCHeapHardLimit=0x10000000
 ENV DOTNET_GCConserveMemory=9
 ENV ASPNETCORE_ENVIRONMENT=Production
 
