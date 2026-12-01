@@ -1089,6 +1089,121 @@ namespace FypKarls.Controllers
             }
         }
 
+        [HttpPost("trim-video")]
+        [RequestSizeLimit(2_147_483_648)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
+        public IActionResult TrimVideo(
+            [FromForm] string? videoSessionId,
+            [FromForm] IFormFile? videoFile,
+            [FromForm] double startSec = 0,
+            [FromForm] double endSec = 0,
+            [FromForm] string? originalFileName = null)
+        {
+            VideoIntervalCapacityAnalyzer.PruneExpiredSessions();
+            string sourcePath = string.Empty;
+            string sourceName = string.IsNullOrWhiteSpace(originalFileName) ? "carrier_video.mp4" : originalFileName;
+
+            if (VideoIntervalCapacityAnalyzer.TryGetCachedVideoPath(videoSessionId, out string cachedPath))
+            {
+                sourcePath = cachedPath;
+            }
+            else if (videoFile != null && videoFile.Length > 0)
+            {
+                string ext = Path.GetExtension(videoFile.FileName).ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(ext)) ext = ".mp4";
+                sourcePath = Path.Combine(Path.GetTempPath(), $"vid_src_{Guid.NewGuid():N}{ext}");
+                using (var fs = new FileStream(sourcePath, FileMode.Create))
+                {
+                    videoFile.CopyTo(fs);
+                }
+                sourceName = videoFile.FileName;
+                VideoIntervalCapacityAnalyzer.RegisterUploadedVideo(sourcePath, sourceName);
+            }
+            else
+            {
+                return BadRequest(new VideoTrimResponseDto
+                {
+                    Success = false,
+                    ErrorMessage = "No carrier video session or file available to trim."
+                });
+            }
+
+            string baseName = Path.GetFileNameWithoutExtension(sourceName);
+            if (string.IsNullOrWhiteSpace(baseName)) baseName = "carrier";
+            string tempOutMp4 = Path.Combine(Path.GetTempPath(), $"vid_trim_{Guid.NewGuid():N}.mp4");
+            bool registeredOutput = false;
+
+            try
+            {
+                var trimRes = VideoTrimmer.TrimVideoSegment(sourcePath, tempOutMp4, startSec, endSec);
+                if (!trimRes.Success)
+                {
+                    return Ok(new VideoTrimResponseDto
+                    {
+                        Success = false,
+                        ErrorMessage = trimRes.ErrorMessage ?? "Failed to trim video segment."
+                    });
+                }
+
+                string outExt = Path.GetExtension(trimRes.OutputPath).ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(outExt)) outExt = ".mp4";
+                string trimmedFileName = $"{baseName}_trimmed{outExt}";
+                string newSessionId = VideoIntervalCapacityAnalyzer.RegisterUploadedVideo(trimRes.OutputPath, trimmedFileName);
+                registeredOutput = true;
+
+                byte[] trimmedBytes = System.IO.File.ReadAllBytes(trimRes.OutputPath);
+                string cacheKey = "vid_trim_" + Guid.NewGuid().ToString("N");
+                string mimeType = outExt == ".avi" ? "video/avi" : "video/mp4";
+                CacheDownloadData(cacheKey, trimmedBytes, mimeType);
+                string trimmedUrl = $"/api/videoid/download?key={cacheKey}&name={Uri.EscapeDataString(trimmedFileName)}";
+                string? webPreviewUrl = outExt == ".mp4" ? trimmedUrl : GenerateWebPreviewUrl(trimRes.OutputPath);
+
+                string? frameBase64 = null;
+                using (var cap = new VideoCapture(trimRes.OutputPath))
+                using (var frame0 = new Mat())
+                {
+                    if (cap.IsOpened() && cap.Read(frame0) && !frame0.Empty())
+                    {
+                        Cv2.ImEncode(".png", frame0, out byte[] pngBytes);
+                        frameBase64 = "data:image/png;base64," + Convert.ToBase64String(pngBytes);
+                    }
+                }
+
+                double actualStart = Math.Max(0, startSec);
+                double actualEnd = Math.Round(actualStart + trimRes.DurationSec, 2);
+
+                return Ok(new VideoTrimResponseDto
+                {
+                    Success = true,
+                    VideoSessionId = newSessionId,
+                    TrimmedVideoUrl = trimmedUrl,
+                    WebPreviewUrl = webPreviewUrl,
+                    FileName = trimmedFileName,
+                    FileSizeBytes = trimmedBytes.Length,
+                    FrameBase64 = frameBase64,
+                    Width = trimRes.Width,
+                    Height = trimRes.Height,
+                    Fps = trimRes.Fps,
+                    DurationSec = trimRes.DurationSec,
+                    TotalFrames = trimRes.TotalFrames,
+                    TrimStartSec = Math.Round(actualStart, 2),
+                    TrimEndSec = actualEnd
+                });
+            }
+            catch (Exception ex)
+            {
+                if (!registeredOutput && System.IO.File.Exists(tempOutMp4))
+                {
+                    try { System.IO.File.Delete(tempOutMp4); } catch { }
+                }
+                return Ok(new VideoTrimResponseDto
+                {
+                    Success = false,
+                    ErrorMessage = "Video trim error: " + ex.Message
+                });
+            }
+        }
+
         [HttpPost("video-embed-capacity")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CalculateVideoCapacity(

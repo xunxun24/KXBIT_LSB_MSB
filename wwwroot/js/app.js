@@ -5835,9 +5835,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 fd.append('endSec', e);
 
                 const res = await fetch('/api/videoid/trim-video', { method: 'POST', body: fd });
-                const data = await res.json();
+                const rawText = await res.text();
+                let data = null;
+                if (rawText) {
+                    try { data = JSON.parse(rawText); } catch { }
+                }
+                if (!data) {
+                    throw new Error(`Server returned HTTP ${res.status} (${res.statusText || 'empty response'}). Make sure the latest backend is running.`);
+                }
                 if (!res.ok || !data.success) {
-                    throw new Error(data.errorMessage || 'Failed to trim video.');
+                    throw new Error(data.errorMessage || `Failed to trim video (HTTP ${res.status}).`);
                 }
 
                 const dlRes = await fetch(data.trimmedVideoUrl);
