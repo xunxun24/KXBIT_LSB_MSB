@@ -885,117 +885,130 @@
                                     style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3);">
                                     <span style="font-size: 1.2rem;">🧬</span>
                                     <div style="font-size: 0.78rem; line-height: 1.4;">
-                                        <strong style="color: var(--accent-green);">Auto-Detect RGB Matrix Active</strong><br>
-                                        <span style="color: var(--text-secondary);">Automatically recovers any embedded R/G/B bit-plane matrix from the border beacon — just enter your password!</span>
+                                        <strong style="color: var(--accent-green);">Auto-Detect RGB Matrix
+                                            Active</strong><br>
+                                        <span style="color: var(--text-secondary);">Automatically recovers any embedded
+                                            R/G/B bit-plane matrix from the border beacon — just enter your
+                                            password!</span>
                                     </div>
                                 </div>
-                                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 6px;">
-                                    <input type="checkbox" id="ext-manual-matrix-toggle" style="accent-color: var(--accent-cyan);">
+                                <label
+                                    style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 6px;">
+                                    <input type="checkbox" id="ext-manual-matrix-toggle"
+                                        style="accent-color: var(--accent-cyan);">
                                     <span>Manual Matrix Override (Optional)</span>
                                 </label>
                                 <div id="ext-manual-matrix-panel" style="display: none;">
-                                <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
-                                    <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn active"
-                                        id="btn-ext-karls-preset-full" data-preset="full">⚡ Full Matrix
-                                        (Default)</button>
-                                    <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn"
-                                        id="btn-ext-karls-preset-green-immune" data-preset="green-immune">🌿 Green
-                                        Immunity (R+B)</button>
-                                    <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn"
-                                        id="btn-ext-karls-preset-stealth" data-preset="stealth">🛡️ Ultra-Stealth (Bit
-                                        0)</button>
-                                    <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn"
-                                        id="btn-ext-karls-preset-blue" data-preset="blue">🔵 Blue Heavy</button>
-                                </div>
+                                    <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+                                        <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn active"
+                                            id="btn-ext-karls-preset-full" data-preset="full">⚡ Full Matrix
+                                            (Default)</button>
+                                        <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn"
+                                            id="btn-ext-karls-preset-green-immune" data-preset="green-immune">🌿 Green
+                                            Immunity (R+B)</button>
+                                        <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn"
+                                            id="btn-ext-karls-preset-stealth" data-preset="stealth">🛡️ Ultra-Stealth
+                                            (Bit
+                                            0)</button>
+                                        <button type="button" class="btn btn-xs btn-outline ext-karls-preset-btn"
+                                            id="btn-ext-karls-preset-blue" data-preset="blue">🔵 Blue Heavy</button>
+                                    </div>
 
-                                <div class="karls-matrix-card">
-                                    <table class="karls-matrix-table">
-                                        <thead>
-                                            <tr>
-                                                <th style="text-align: left; padding-left: 8px;">Channel</th>
-                                                <th title="Toggle entire channel on/off">Master</th>
-                                                <th title="Bit 0 (LSB)">Bit 0 <span class="sub-label">±1 LSB</span></th>
-                                                <th title="Bit 1">Bit 1 <span class="sub-label">±2 LSB</span></th>
-                                                <th title="Bit 2">Bit 2 <span class="sub-label">±4 LSB</span></th>
-                                                <th
-                                                    title="Bits 3–7 are locked to ensure OpenCV 0xF8 edge detection consistency">
-                                                    Bits 3–7 <span class="sub-label">0xF8 Invariant</span></th>
-                                                <th style="text-align: right; padding-right: 8px;">Max Depth</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            <tr id="ext-karls-row-r">
-                                                <td class="channel-cell" style="color: #ef4444; padding-left: 8px;">
-                                                    <span class="karls-channel-dot dot-r"></span>Red (R)
-                                                </td>
-                                                <td><input type="checkbox" id="ext-karls-master-r" checked
-                                                        class="ext-karls-master-chk" style="accent-color: #ef4444;"
-                                                        title="Toggle Red channel on/off"></td>
-                                                <td><input type="checkbox" id="ext-karls-r-0" checked
-                                                        class="ext-karls-bit-chk" data-ch="R" data-bit="0"
-                                                        style="accent-color: #ef4444;" title="Red Bit 0 (±1)"></td>
-                                                <td><input type="checkbox" id="ext-karls-r-1" checked
-                                                        class="ext-karls-bit-chk" data-ch="R" data-bit="1"
-                                                        style="accent-color: #ef4444;" title="Red Bit 1 (±2)"></td>
-                                                <td><input type="checkbox" id="ext-karls-r-2" checked
-                                                        class="ext-karls-bit-chk" data-ch="R" data-bit="2"
-                                                        style="accent-color: #ef4444;" title="Red Bit 2 (±4)"></td>
-                                                <td><span class="karls-locked-pill"
-                                                        title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
-                                                        Safe)</span></td>
-                                                <td style="text-align: right; padding-right: 8px;"><span
-                                                        class="badge badge-accent karls-depth-badge"
-                                                        id="ext-karls-depth-r">3 bpp</span></td>
-                                            </tr>
-                                            <tr id="ext-karls-row-g">
-                                                <td class="channel-cell" style="color: #10b981; padding-left: 8px;">
-                                                    <span class="karls-channel-dot dot-g"></span>Green (G)
-                                                </td>
-                                                <td><input type="checkbox" id="ext-karls-master-g" checked
-                                                        class="ext-karls-master-chk" style="accent-color: #10b981;"
-                                                        title="Toggle Green channel on/off"></td>
-                                                <td><input type="checkbox" id="ext-karls-g-0" checked
-                                                        class="ext-karls-bit-chk" data-ch="G" data-bit="0"
-                                                        style="accent-color: #10b981;" title="Green Bit 0 (±1)"></td>
-                                                <td><input type="checkbox" id="ext-karls-g-1" checked
-                                                        class="ext-karls-bit-chk" data-ch="G" data-bit="1"
-                                                        style="accent-color: #10b981;" title="Green Bit 1 (±2)"></td>
-                                                <td><input type="checkbox" id="ext-karls-g-2" checked
-                                                        class="ext-karls-bit-chk" data-ch="G" data-bit="2"
-                                                        style="accent-color: #10b981;" title="Green Bit 2 (±4)"></td>
-                                                <td><span class="karls-locked-pill"
-                                                        title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
-                                                        Safe)</span></td>
-                                                <td style="text-align: right; padding-right: 8px;"><span
-                                                        class="badge badge-accent karls-depth-badge"
-                                                        id="ext-karls-depth-g">3 bpp</span></td>
-                                            </tr>
-                                            <tr id="ext-karls-row-b">
-                                                <td class="channel-cell" style="color: #0ea5e9; padding-left: 8px;">
-                                                    <span class="karls-channel-dot dot-b"></span>Blue (B)
-                                                </td>
-                                                <td><input type="checkbox" id="ext-karls-master-b" checked
-                                                        class="ext-karls-master-chk" style="accent-color: #0ea5e9;"
-                                                        title="Toggle Blue channel on/off"></td>
-                                                <td><input type="checkbox" id="ext-karls-b-0" checked
-                                                        class="ext-karls-bit-chk" data-ch="B" data-bit="0"
-                                                        style="accent-color: #0ea5e9;" title="Blue Bit 0 (±1)"></td>
-                                                <td><input type="checkbox" id="ext-karls-b-1" checked
-                                                        class="ext-karls-bit-chk" data-ch="B" data-bit="1"
-                                                        style="accent-color: #0ea5e9;" title="Blue Bit 1 (±2)"></td>
-                                                <td><input type="checkbox" id="ext-karls-b-2" checked
-                                                        class="ext-karls-bit-chk" data-ch="B" data-bit="2"
-                                                        style="accent-color: #0ea5e9;" title="Blue Bit 2 (±4)"></td>
-                                                <td><span class="karls-locked-pill"
-                                                        title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
-                                                        Safe)</span></td>
-                                                <td style="text-align: right; padding-right: 8px;"><span
-                                                        class="badge badge-accent karls-depth-badge"
-                                                        id="ext-karls-depth-b">3 bpp</span></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
+                                    <div class="karls-matrix-card">
+                                        <table class="karls-matrix-table">
+                                            <thead>
+                                                <tr>
+                                                    <th style="text-align: left; padding-left: 8px;">Channel</th>
+                                                    <th title="Toggle entire channel on/off">Master</th>
+                                                    <th title="Bit 0 (LSB)">Bit 0 <span class="sub-label">±1 LSB</span>
+                                                    </th>
+                                                    <th title="Bit 1">Bit 1 <span class="sub-label">±2 LSB</span></th>
+                                                    <th title="Bit 2">Bit 2 <span class="sub-label">±4 LSB</span></th>
+                                                    <th
+                                                        title="Bits 3–7 are locked to ensure OpenCV 0xF8 edge detection consistency">
+                                                        Bits 3–7 <span class="sub-label">0xF8 Invariant</span></th>
+                                                    <th style="text-align: right; padding-right: 8px;">Max Depth</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr id="ext-karls-row-r">
+                                                    <td class="channel-cell" style="color: #ef4444; padding-left: 8px;">
+                                                        <span class="karls-channel-dot dot-r"></span>Red (R)
+                                                    </td>
+                                                    <td><input type="checkbox" id="ext-karls-master-r" checked
+                                                            class="ext-karls-master-chk" style="accent-color: #ef4444;"
+                                                            title="Toggle Red channel on/off"></td>
+                                                    <td><input type="checkbox" id="ext-karls-r-0" checked
+                                                            class="ext-karls-bit-chk" data-ch="R" data-bit="0"
+                                                            style="accent-color: #ef4444;" title="Red Bit 0 (±1)"></td>
+                                                    <td><input type="checkbox" id="ext-karls-r-1" checked
+                                                            class="ext-karls-bit-chk" data-ch="R" data-bit="1"
+                                                            style="accent-color: #ef4444;" title="Red Bit 1 (±2)"></td>
+                                                    <td><input type="checkbox" id="ext-karls-r-2" checked
+                                                            class="ext-karls-bit-chk" data-ch="R" data-bit="2"
+                                                            style="accent-color: #ef4444;" title="Red Bit 2 (±4)"></td>
+                                                    <td><span class="karls-locked-pill"
+                                                            title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked
+                                                            (0xF8
+                                                            Safe)</span></td>
+                                                    <td style="text-align: right; padding-right: 8px;"><span
+                                                            class="badge badge-accent karls-depth-badge"
+                                                            id="ext-karls-depth-r">3 bpp</span></td>
+                                                </tr>
+                                                <tr id="ext-karls-row-g">
+                                                    <td class="channel-cell" style="color: #10b981; padding-left: 8px;">
+                                                        <span class="karls-channel-dot dot-g"></span>Green (G)
+                                                    </td>
+                                                    <td><input type="checkbox" id="ext-karls-master-g" checked
+                                                            class="ext-karls-master-chk" style="accent-color: #10b981;"
+                                                            title="Toggle Green channel on/off"></td>
+                                                    <td><input type="checkbox" id="ext-karls-g-0" checked
+                                                            class="ext-karls-bit-chk" data-ch="G" data-bit="0"
+                                                            style="accent-color: #10b981;" title="Green Bit 0 (±1)">
+                                                    </td>
+                                                    <td><input type="checkbox" id="ext-karls-g-1" checked
+                                                            class="ext-karls-bit-chk" data-ch="G" data-bit="1"
+                                                            style="accent-color: #10b981;" title="Green Bit 1 (±2)">
+                                                    </td>
+                                                    <td><input type="checkbox" id="ext-karls-g-2" checked
+                                                            class="ext-karls-bit-chk" data-ch="G" data-bit="2"
+                                                            style="accent-color: #10b981;" title="Green Bit 2 (±4)">
+                                                    </td>
+                                                    <td><span class="karls-locked-pill"
+                                                            title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked
+                                                            (0xF8
+                                                            Safe)</span></td>
+                                                    <td style="text-align: right; padding-right: 8px;"><span
+                                                            class="badge badge-accent karls-depth-badge"
+                                                            id="ext-karls-depth-g">3 bpp</span></td>
+                                                </tr>
+                                                <tr id="ext-karls-row-b">
+                                                    <td class="channel-cell" style="color: #0ea5e9; padding-left: 8px;">
+                                                        <span class="karls-channel-dot dot-b"></span>Blue (B)
+                                                    </td>
+                                                    <td><input type="checkbox" id="ext-karls-master-b" checked
+                                                            class="ext-karls-master-chk" style="accent-color: #0ea5e9;"
+                                                            title="Toggle Blue channel on/off"></td>
+                                                    <td><input type="checkbox" id="ext-karls-b-0" checked
+                                                            class="ext-karls-bit-chk" data-ch="B" data-bit="0"
+                                                            style="accent-color: #0ea5e9;" title="Blue Bit 0 (±1)"></td>
+                                                    <td><input type="checkbox" id="ext-karls-b-1" checked
+                                                            class="ext-karls-bit-chk" data-ch="B" data-bit="1"
+                                                            style="accent-color: #0ea5e9;" title="Blue Bit 1 (±2)"></td>
+                                                    <td><input type="checkbox" id="ext-karls-b-2" checked
+                                                            class="ext-karls-bit-chk" data-ch="B" data-bit="2"
+                                                            style="accent-color: #0ea5e9;" title="Blue Bit 2 (±4)"></td>
+                                                    <td><span class="karls-locked-pill"
+                                                            title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked
+                                                            (0xF8
+                                                            Safe)</span></td>
+                                                    <td style="text-align: right; padding-right: 8px;"><span
+                                                            class="badge badge-accent karls-depth-badge"
+                                                            id="ext-karls-depth-b">3 bpp</span></td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 </div>
                             </div>
 
@@ -3337,117 +3350,123 @@
                                 style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3);">
                                 <span style="font-size: 1.2rem;">🧬</span>
                                 <div style="font-size: 0.78rem; line-height: 1.4;">
-                                    <strong style="color: var(--accent-green);">Auto-Detect RGB Matrix Active</strong><br>
-                                    <span style="color: var(--text-secondary);">Automatically recovers any embedded R/G/B bit-plane matrix from the border beacon — just enter your password!</span>
+                                    <strong style="color: var(--accent-green);">Auto-Detect RGB Matrix
+                                        Active</strong><br>
+                                    <span style="color: var(--text-secondary);">Automatically recovers any embedded
+                                        R/G/B bit-plane matrix from the border beacon — just enter your password!</span>
                                 </div>
                             </div>
-                            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 6px;">
-                                <input type="checkbox" id="vext-manual-matrix-toggle" style="accent-color: var(--accent-cyan);">
+                            <label
+                                style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 6px;">
+                                <input type="checkbox" id="vext-manual-matrix-toggle"
+                                    style="accent-color: var(--accent-cyan);">
                                 <span>Manual Matrix Override (Optional)</span>
                             </label>
                             <div id="vext-manual-matrix-panel" style="display: none;">
 
-                            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
-                                <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn active"
-                                    id="btn-vext-karls-preset-full" data-preset="full">⚡ Full Matrix (Default)</button>
-                                <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn"
-                                    id="btn-vext-karls-preset-green-immune" data-preset="green-immune">🌿 Green Immunity
-                                    (R+B)</button>
-                                <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn"
-                                    id="btn-vext-karls-preset-stealth" data-preset="stealth">🛡️ Ultra-Stealth (Bit
-                                    0)</button>
-                                <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn"
-                                    id="btn-vext-karls-preset-blue" data-preset="blue">🔵 Blue Heavy</button>
-                            </div>
+                                <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+                                    <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn active"
+                                        id="btn-vext-karls-preset-full" data-preset="full">⚡ Full Matrix
+                                        (Default)</button>
+                                    <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn"
+                                        id="btn-vext-karls-preset-green-immune" data-preset="green-immune">🌿 Green
+                                        Immunity
+                                        (R+B)</button>
+                                    <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn"
+                                        id="btn-vext-karls-preset-stealth" data-preset="stealth">🛡️ Ultra-Stealth (Bit
+                                        0)</button>
+                                    <button type="button" class="btn btn-xs btn-outline vext-karls-preset-btn"
+                                        id="btn-vext-karls-preset-blue" data-preset="blue">🔵 Blue Heavy</button>
+                                </div>
 
-                            <div class="karls-matrix-card">
-                                <table class="karls-matrix-table">
-                                    <thead>
-                                        <tr>
-                                            <th style="text-align: left; padding-left: 8px;">Channel</th>
-                                            <th title="Toggle entire channel on/off">Master</th>
-                                            <th title="Bit 0 (LSB)">Bit 0 <span class="sub-label">±1 LSB</span></th>
-                                            <th title="Bit 1">Bit 1 <span class="sub-label">±2 LSB</span></th>
-                                            <th title="Bit 2">Bit 2 <span class="sub-label">±4 LSB</span></th>
-                                            <th
-                                                title="Bits 3–7 are locked to ensure OpenCV 0xF8 edge detection consistency">
-                                                Bits 3–7 <span class="sub-label">0xF8 Invariant</span></th>
-                                            <th style="text-align: right; padding-right: 8px;">Max Depth</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr id="vext-karls-row-r">
-                                            <td class="channel-cell" style="color: #ef4444; padding-left: 8px;">
-                                                <span class="karls-channel-dot dot-r"></span>Red (R)
-                                            </td>
-                                            <td><input type="checkbox" id="vext-karls-master-r" checked
-                                                    class="vext-karls-master-chk" style="accent-color: #ef4444;"
-                                                    title="Toggle Red channel on/off"></td>
-                                            <td><input type="checkbox" id="vext-karls-r-0" checked
-                                                    class="vext-karls-bit-chk" data-ch="R" data-bit="0"
-                                                    style="accent-color: #ef4444;" title="Red Bit 0 (±1)"></td>
-                                            <td><input type="checkbox" id="vext-karls-r-1" checked
-                                                    class="vext-karls-bit-chk" data-ch="R" data-bit="1"
-                                                    style="accent-color: #ef4444;" title="Red Bit 1 (±2)"></td>
-                                            <td><input type="checkbox" id="vext-karls-r-2" checked
-                                                    class="vext-karls-bit-chk" data-ch="R" data-bit="2"
-                                                    style="accent-color: #ef4444;" title="Red Bit 2 (±4)"></td>
-                                            <td><span class="karls-locked-pill"
-                                                    title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
-                                                    Safe)</span></td>
-                                            <td style="text-align: right; padding-right: 8px;"><span
-                                                    class="badge badge-accent karls-depth-badge"
-                                                    id="vext-karls-depth-r">3 bpp</span></td>
-                                        </tr>
-                                        <tr id="vext-karls-row-g">
-                                            <td class="channel-cell" style="color: #10b981; padding-left: 8px;">
-                                                <span class="karls-channel-dot dot-g"></span>Green (G)
-                                            </td>
-                                            <td><input type="checkbox" id="vext-karls-master-g" checked
-                                                    class="vext-karls-master-chk" style="accent-color: #10b981;"
-                                                    title="Toggle Green channel on/off"></td>
-                                            <td><input type="checkbox" id="vext-karls-g-0" checked
-                                                    class="vext-karls-bit-chk" data-ch="G" data-bit="0"
-                                                    style="accent-color: #10b981;" title="Green Bit 0 (±1)"></td>
-                                            <td><input type="checkbox" id="vext-karls-g-1" checked
-                                                    class="vext-karls-bit-chk" data-ch="G" data-bit="1"
-                                                    style="accent-color: #10b981;" title="Green Bit 1 (±2)"></td>
-                                            <td><input type="checkbox" id="vext-karls-g-2" checked
-                                                    class="vext-karls-bit-chk" data-ch="G" data-bit="2"
-                                                    style="accent-color: #10b981;" title="Green Bit 2 (±4)"></td>
-                                            <td><span class="karls-locked-pill"
-                                                    title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
-                                                    Safe)</span></td>
-                                            <td style="text-align: right; padding-right: 8px;"><span
-                                                    class="badge badge-accent karls-depth-badge"
-                                                    id="vext-karls-depth-g">3 bpp</span></td>
-                                        </tr>
-                                        <tr id="vext-karls-row-b">
-                                            <td class="channel-cell" style="color: #0ea5e9; padding-left: 8px;">
-                                                <span class="karls-channel-dot dot-b"></span>Blue (B)
-                                            </td>
-                                            <td><input type="checkbox" id="vext-karls-master-b" checked
-                                                    class="vext-karls-master-chk" style="accent-color: #0ea5e9;"
-                                                    title="Toggle Blue channel on/off"></td>
-                                            <td><input type="checkbox" id="vext-karls-b-0" checked
-                                                    class="vext-karls-bit-chk" data-ch="B" data-bit="0"
-                                                    style="accent-color: #0ea5e9;" title="Blue Bit 0 (±1)"></td>
-                                            <td><input type="checkbox" id="vext-karls-b-1" checked
-                                                    class="vext-karls-bit-chk" data-ch="B" data-bit="1"
-                                                    style="accent-color: #0ea5e9;" title="Blue Bit 1 (±2)"></td>
-                                            <td><input type="checkbox" id="vext-karls-b-2" checked
-                                                    class="vext-karls-bit-chk" data-ch="B" data-bit="2"
-                                                    style="accent-color: #0ea5e9;" title="Blue Bit 2 (±4)"></td>
-                                            <td><span class="karls-locked-pill"
-                                                    title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
-                                                    Safe)</span></td>
-                                            <td style="text-align: right; padding-right: 8px;"><span
-                                                    class="badge badge-accent karls-depth-badge"
-                                                    id="vext-karls-depth-b">3 bpp</span></td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
+                                <div class="karls-matrix-card">
+                                    <table class="karls-matrix-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="text-align: left; padding-left: 8px;">Channel</th>
+                                                <th title="Toggle entire channel on/off">Master</th>
+                                                <th title="Bit 0 (LSB)">Bit 0 <span class="sub-label">±1 LSB</span></th>
+                                                <th title="Bit 1">Bit 1 <span class="sub-label">±2 LSB</span></th>
+                                                <th title="Bit 2">Bit 2 <span class="sub-label">±4 LSB</span></th>
+                                                <th
+                                                    title="Bits 3–7 are locked to ensure OpenCV 0xF8 edge detection consistency">
+                                                    Bits 3–7 <span class="sub-label">0xF8 Invariant</span></th>
+                                                <th style="text-align: right; padding-right: 8px;">Max Depth</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr id="vext-karls-row-r">
+                                                <td class="channel-cell" style="color: #ef4444; padding-left: 8px;">
+                                                    <span class="karls-channel-dot dot-r"></span>Red (R)
+                                                </td>
+                                                <td><input type="checkbox" id="vext-karls-master-r" checked
+                                                        class="vext-karls-master-chk" style="accent-color: #ef4444;"
+                                                        title="Toggle Red channel on/off"></td>
+                                                <td><input type="checkbox" id="vext-karls-r-0" checked
+                                                        class="vext-karls-bit-chk" data-ch="R" data-bit="0"
+                                                        style="accent-color: #ef4444;" title="Red Bit 0 (±1)"></td>
+                                                <td><input type="checkbox" id="vext-karls-r-1" checked
+                                                        class="vext-karls-bit-chk" data-ch="R" data-bit="1"
+                                                        style="accent-color: #ef4444;" title="Red Bit 1 (±2)"></td>
+                                                <td><input type="checkbox" id="vext-karls-r-2" checked
+                                                        class="vext-karls-bit-chk" data-ch="R" data-bit="2"
+                                                        style="accent-color: #ef4444;" title="Red Bit 2 (±4)"></td>
+                                                <td><span class="karls-locked-pill"
+                                                        title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
+                                                        Safe)</span></td>
+                                                <td style="text-align: right; padding-right: 8px;"><span
+                                                        class="badge badge-accent karls-depth-badge"
+                                                        id="vext-karls-depth-r">3 bpp</span></td>
+                                            </tr>
+                                            <tr id="vext-karls-row-g">
+                                                <td class="channel-cell" style="color: #10b981; padding-left: 8px;">
+                                                    <span class="karls-channel-dot dot-g"></span>Green (G)
+                                                </td>
+                                                <td><input type="checkbox" id="vext-karls-master-g" checked
+                                                        class="vext-karls-master-chk" style="accent-color: #10b981;"
+                                                        title="Toggle Green channel on/off"></td>
+                                                <td><input type="checkbox" id="vext-karls-g-0" checked
+                                                        class="vext-karls-bit-chk" data-ch="G" data-bit="0"
+                                                        style="accent-color: #10b981;" title="Green Bit 0 (±1)"></td>
+                                                <td><input type="checkbox" id="vext-karls-g-1" checked
+                                                        class="vext-karls-bit-chk" data-ch="G" data-bit="1"
+                                                        style="accent-color: #10b981;" title="Green Bit 1 (±2)"></td>
+                                                <td><input type="checkbox" id="vext-karls-g-2" checked
+                                                        class="vext-karls-bit-chk" data-ch="G" data-bit="2"
+                                                        style="accent-color: #10b981;" title="Green Bit 2 (±4)"></td>
+                                                <td><span class="karls-locked-pill"
+                                                        title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
+                                                        Safe)</span></td>
+                                                <td style="text-align: right; padding-right: 8px;"><span
+                                                        class="badge badge-accent karls-depth-badge"
+                                                        id="vext-karls-depth-g">3 bpp</span></td>
+                                            </tr>
+                                            <tr id="vext-karls-row-b">
+                                                <td class="channel-cell" style="color: #0ea5e9; padding-left: 8px;">
+                                                    <span class="karls-channel-dot dot-b"></span>Blue (B)
+                                                </td>
+                                                <td><input type="checkbox" id="vext-karls-master-b" checked
+                                                        class="vext-karls-master-chk" style="accent-color: #0ea5e9;"
+                                                        title="Toggle Blue channel on/off"></td>
+                                                <td><input type="checkbox" id="vext-karls-b-0" checked
+                                                        class="vext-karls-bit-chk" data-ch="B" data-bit="0"
+                                                        style="accent-color: #0ea5e9;" title="Blue Bit 0 (±1)"></td>
+                                                <td><input type="checkbox" id="vext-karls-b-1" checked
+                                                        class="vext-karls-bit-chk" data-ch="B" data-bit="1"
+                                                        style="accent-color: #0ea5e9;" title="Blue Bit 1 (±2)"></td>
+                                                <td><input type="checkbox" id="vext-karls-b-2" checked
+                                                        class="vext-karls-bit-chk" data-ch="B" data-bit="2"
+                                                        style="accent-color: #0ea5e9;" title="Blue Bit 2 (±4)"></td>
+                                                <td><span class="karls-locked-pill"
+                                                        title="Protected by 0xF8 Grayscale Canny mask">🔒 Locked (0xF8
+                                                        Safe)</span></td>
+                                                <td style="text-align: right; padding-right: 8px;"><span
+                                                        class="badge badge-accent karls-depth-badge"
+                                                        id="vext-karls-depth-b">3 bpp</span></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
                         </div>
 
@@ -3695,7 +3714,7 @@
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline" id="btn-vcompare-mode-diff"
                                     style="font-size: 0.8rem; font-weight: 600; padding: 6px 14px; border-radius: 6px; cursor: pointer;">
-                                    🔍 纯 Bit Difference Heatmap (30×)
+                                    🔍 Bit Difference Heatmap (30×)
                                 </button>
                             </div>
                         </div>
@@ -3751,7 +3770,7 @@
                                 <div
                                     style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                                     <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);">🔍
-                                        纯 Bit Difference Heatmap (30× Amplification)</span>
+                                        Bit Difference Heatmap (30× Amplification)</span>
                                     <span class="badge badge-accent" style="font-size: 0.7rem;">Neon Bit Flips</span>
                                 </div>
                                 <div class="vframe-canvas-wrap"
