@@ -5601,6 +5601,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const videoEmbedState = {
             videoFile: null,
             videoSessionId: null,
+            originalVideoFile: null,
+            originalVideoSessionId: null,
+            originalDuration: 0,
+            originalTotalFrames: 0,
+            originalFps: 30,
+            isTrimmed: false,
+            trimStartSec: 0,
+            trimEndSec: 0,
             videoDuration: 0,
             videoTotalFrames: 0,
             videoFps: 30,
@@ -5643,6 +5651,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const previewPlayer = document.getElementById('video-embed-preview-player');
         const btnCaptureFrame = document.getElementById('btn-capture-video-frame');
         const frameTimestamp = document.getElementById('video-frame-timestamp');
+
+        // Video Length Adjustment DOM References
+        const trimPanel = document.getElementById('video-length-adjust-panel');
+        const trimStatusBadge = document.getElementById('video-trim-status-badge');
+        const trimStartInput = document.getElementById('video-trim-start-input');
+        const trimEndInput = document.getElementById('video-trim-end-input');
+        const trimStartRange = document.getElementById('video-trim-start-range');
+        const trimEndRange = document.getElementById('video-trim-end-range');
+        const trimSummaryText = document.getElementById('video-trim-summary-text');
+        const btnApplyTrim = document.getElementById('btn-apply-video-trim');
+        const btnResetTrim = document.getElementById('btn-reset-video-trim');
+        const btnTrimSetStartNow = document.getElementById('btn-trim-set-start-player');
+        const btnTrimSetEndNow = document.getElementById('btn-trim-set-end-player');
+        const trimPresetBtns = document.querySelectorAll('.video-trim-preset-btn');
 
         const vCanvas = document.getElementById('video-embed-canvas');
         const vCtx = vCanvas?.getContext('2d');
@@ -5690,6 +5712,298 @@ document.addEventListener('DOMContentLoaded', () => {
             return ext.endsWith('.mp4') || ext.endsWith('.avi') || ext.endsWith('.mov') || ext.endsWith('.mkv') || ext.endsWith('.webm');
         }
 
+        function setTrimPresetActive(activeBtn) {
+            trimPresetBtns.forEach(b => b.classList.toggle('active', b === activeBtn));
+        }
+
+        function syncTrimInputs(startVal, endVal) {
+            const maxDur = Math.max(0.1, Number(videoEmbedState.originalDuration) || 0.1);
+            let s = Math.max(0, Math.min(Number(startVal) || 0, Math.max(0, maxDur - 0.1)));
+            let e = Math.max(s + 0.1, Math.min(Number(endVal) || maxDur, maxDur));
+            if (maxDur <= 0.1) { s = 0; e = maxDur; }
+
+            const sFixed = s.toFixed(1);
+            const eFixed = e.toFixed(1);
+            if (trimStartInput) trimStartInput.value = sFixed;
+            if (trimEndInput) trimEndInput.value = eFixed;
+            if (trimStartRange) trimStartRange.value = sFixed;
+            if (trimEndRange) trimEndRange.value = eFixed;
+
+            const segDur = Math.max(0.1, e - s);
+            const estFrames = Math.max(1, Math.round(segDur * (videoEmbedState.originalFps || 30)));
+            if (trimSummaryText) {
+                trimSummaryText.textContent = `Selected: ${sFixed}s → ${eFixed}s (${segDur.toFixed(1)}s · ~${estFrames} frames)`;
+            }
+            return { startSec: parseFloat(sFixed), endSec: parseFloat(eFixed) };
+        }
+
+        function initTrimPanelForOriginal(durationSec, totalFrames, fps) {
+            const maxDur = Math.max(0.1, Number(durationSec) || (totalFrames > 0 && fps > 0 ? totalFrames / fps : 0.1));
+            videoEmbedState.originalDuration = maxDur;
+            videoEmbedState.originalTotalFrames = totalFrames || 0;
+            videoEmbedState.originalFps = fps || 30;
+            videoEmbedState.isTrimmed = false;
+            videoEmbedState.trimStartSec = 0;
+            videoEmbedState.trimEndSec = maxDur;
+
+            if (trimStartInput) { trimStartInput.min = '0'; trimStartInput.max = maxDur.toFixed(1); }
+            if (trimEndInput) { trimEndInput.min = '0.1'; trimEndInput.max = maxDur.toFixed(1); }
+            if (trimStartRange) { trimStartRange.min = '0'; trimStartRange.max = maxDur.toFixed(1); }
+            if (trimEndRange) { trimEndRange.min = '0.1'; trimEndRange.max = maxDur.toFixed(1); }
+
+            trimPresetBtns.forEach(btn => {
+                const len = btn.dataset.trimLen;
+                if (len === 'full') {
+                    btn.disabled = false;
+                    setTrimPresetActive(btn);
+                } else {
+                    const sec = parseFloat(len);
+                    btn.disabled = maxDur <= sec + 0.15;
+                }
+            });
+
+            syncTrimInputs(0, maxDur);
+            if (trimStatusBadge) {
+                trimStatusBadge.className = 'badge badge-secondary';
+                trimStatusBadge.textContent = `Full Original (${maxDur.toFixed(1)}s)`;
+            }
+            if (btnResetTrim) btnResetTrim.style.display = 'none';
+            if (trimPanel) trimPanel.style.display = 'block';
+        }
+
+        async function loadReferenceFrameIntoCanvas(frameBase64) {
+            if (!frameBase64) return;
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    videoEmbedState.referenceFrameImageObj = img;
+                    if (vCanvas) {
+                        vCanvas.width = img.naturalWidth;
+                        vCanvas.height = img.naturalHeight;
+                        vCanvas.style.display = 'block';
+                    }
+                    if (vPlaceholder) vPlaceholder.style.display = 'none';
+
+                    const activeMode = document.querySelector('input[name="video-embed-roi-mode"]:checked')?.value || 'full';
+                    if (activeMode === 'full') {
+                        videoEmbedState.roi = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+                        document.getElementById('video-roi-x').value = 0;
+                        document.getElementById('video-roi-y').value = 0;
+                        document.getElementById('video-roi-w').value = img.naturalWidth;
+                        document.getElementById('video-roi-h').value = img.naturalHeight;
+                    }
+                    videoEmbedState.overlayImageObj = null;
+
+                    const blob = dataUrlToBlob(frameBase64);
+                    if (blob) {
+                        videoEmbedState.referenceFrameBlob = blob;
+                        videoEmbedState.referenceFrameFile = new File([blob], 'reference_frame.png', { type: 'image/png' });
+                    }
+
+                    redrawVideoCanvas();
+                    updateVideoCapacityBudget(0);
+                    resolve();
+                };
+                img.src = frameBase64;
+            });
+        }
+
+        async function applyVideoTrim(startSec, endSec) {
+            if (!videoEmbedState.originalVideoFile && !videoEmbedState.videoFile) return;
+            const { startSec: s, endSec: e } = syncTrimInputs(startSec, endSec);
+            if (s <= 0.05 && e >= (videoEmbedState.originalDuration - 0.05)) {
+                await resetToFullOriginalVideo();
+                return;
+            }
+
+            if (btnApplyTrim) {
+                btnApplyTrim.disabled = true;
+                btnApplyTrim.textContent = '⏳ Trimming...';
+            }
+
+            try {
+                const fd = new FormData();
+                if (videoEmbedState.originalVideoSessionId) {
+                    fd.append('videoSessionId', videoEmbedState.originalVideoSessionId);
+                } else if (videoEmbedState.originalVideoFile) {
+                    fd.append('videoFile', videoEmbedState.originalVideoFile);
+                }
+                if (videoEmbedState.originalVideoFile?.name) {
+                    fd.append('originalFileName', videoEmbedState.originalVideoFile.name);
+                }
+                fd.append('startSec', s);
+                fd.append('endSec', e);
+
+                const res = await fetch('/api/videoid/trim-video', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.errorMessage || 'Failed to trim video.');
+                }
+
+                const dlRes = await fetch(data.trimmedVideoUrl);
+                if (!dlRes.ok) throw new Error('Failed to load trimmed video stream.');
+                const trimmedBlob = await dlRes.blob();
+                const trimmedName = data.fileName || 'carrier_trimmed.mp4';
+                const trimmedMime = trimmedName.toLowerCase().endsWith('.avi') ? 'video/avi' : 'video/mp4';
+                const trimmedFile = new File([trimmedBlob], trimmedName, { type: trimmedMime });
+
+                videoEmbedState.videoFile = trimmedFile;
+                videoEmbedState.videoSessionId = data.videoSessionId || null;
+                videoEmbedState.videoDuration = data.durationSec || (e - s);
+                videoEmbedState.videoTotalFrames = data.totalFrames || 0;
+                videoEmbedState.videoFps = data.fps || videoEmbedState.originalFps;
+                videoEmbedState.videoWidth = data.width || videoEmbedState.videoWidth;
+                videoEmbedState.videoHeight = data.height || videoEmbedState.videoHeight;
+                videoEmbedState.isTrimmed = true;
+                videoEmbedState.trimStartSec = s;
+                videoEmbedState.trimEndSec = e;
+                videoEmbedState.lastCapacitySignature = '';
+
+                if (filenameLabel) filenameLabel.textContent = trimmedName;
+                if (filesizeLabel) filesizeLabel.textContent = formatBytes(trimmedFile.size);
+                if (metaBadge) {
+                    metaBadge.textContent = `${data.width}×${data.height} • ${Math.round(data.fps)}fps • ${data.totalFrames} frames (${data.durationSec}s)`;
+                    metaBadge.style.display = 'inline-block';
+                }
+                if (trimStatusBadge) {
+                    trimStatusBadge.className = 'badge badge-accent';
+                    trimStatusBadge.textContent = `✂️ ${s.toFixed(1)}s → ${e.toFixed(1)}s (${data.durationSec}s)`;
+                }
+                if (btnResetTrim) btnResetTrim.style.display = 'inline-flex';
+
+                if (previewPlayer) {
+                    previewPlayer.src = data.webPreviewUrl || URL.createObjectURL(trimmedFile);
+                    previewPlayer.load();
+                }
+
+                if (data.frameBase64) {
+                    await loadReferenceFrameIntoCanvas(data.frameBase64);
+                } else {
+                    updateVideoCapacityBudget(0);
+                }
+
+                showToast(`Video length adjusted to ${data.durationSec}s (${data.totalFrames} frames).`, 'success');
+            } catch (err) {
+                showToast(`Trim error: ${err.message}`, 'error');
+            } finally {
+                if (btnApplyTrim) {
+                    btnApplyTrim.disabled = false;
+                    btnApplyTrim.textContent = '✂️ Apply Video Length';
+                }
+            }
+        }
+
+        async function resetToFullOriginalVideo() {
+            const origFile = videoEmbedState.originalVideoFile;
+            if (!origFile) return;
+
+            videoEmbedState.videoFile = origFile;
+            videoEmbedState.videoSessionId = videoEmbedState.originalVideoSessionId;
+            videoEmbedState.videoDuration = videoEmbedState.originalDuration;
+            videoEmbedState.videoTotalFrames = videoEmbedState.originalTotalFrames;
+            videoEmbedState.videoFps = videoEmbedState.originalFps;
+            videoEmbedState.isTrimmed = false;
+            videoEmbedState.trimStartSec = 0;
+            videoEmbedState.trimEndSec = videoEmbedState.originalDuration;
+            videoEmbedState.lastCapacitySignature = '';
+
+            syncTrimInputs(0, videoEmbedState.originalDuration);
+            setTrimPresetActive(document.querySelector('.video-trim-preset-btn[data-trim-len="full"]'));
+
+            if (filenameLabel) filenameLabel.textContent = origFile.name;
+            if (filesizeLabel) filesizeLabel.textContent = formatBytes(origFile.size);
+            if (metaBadge) {
+                metaBadge.textContent = `${videoEmbedState.videoWidth}×${videoEmbedState.videoHeight} • ${Math.round(videoEmbedState.originalFps)}fps • ${videoEmbedState.originalTotalFrames} frames`;
+            }
+            if (trimStatusBadge) {
+                trimStatusBadge.className = 'badge badge-secondary';
+                trimStatusBadge.textContent = `Full Original (${videoEmbedState.originalDuration.toFixed(1)}s)`;
+            }
+            if (btnResetTrim) btnResetTrim.style.display = 'none';
+
+            if (previewPlayer) {
+                const isAvi = (origFile.name || '').toLowerCase().endsWith('.avi');
+                if (!isAvi) {
+                    previewPlayer.src = URL.createObjectURL(origFile);
+                    previewPlayer.load();
+                } else {
+                    const pFd = new FormData();
+                    pFd.append('videoFile', origFile);
+                    fetch('/api/videoid/generate-web-preview', { method: 'POST', body: pFd })
+                        .then(r => r.json())
+                        .then(p => { if (p.success && p.webPreviewUrl) { previewPlayer.src = p.webPreviewUrl; previewPlayer.load(); } })
+                        .catch(() => {});
+                }
+            }
+
+            try {
+                const fd = new FormData();
+                if (videoEmbedState.originalVideoSessionId) {
+                    fd.append('videoSessionId', videoEmbedState.originalVideoSessionId);
+                } else {
+                    fd.append('videoFile', origFile);
+                }
+                fd.append('atTimestampSec', 0);
+                const res = await fetch('/api/videoid/extract-reference-frame', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (data.success && data.frameBase64) {
+                    await loadReferenceFrameIntoCanvas(data.frameBase64);
+                } else {
+                    updateVideoCapacityBudget(0);
+                }
+            } catch {
+                updateVideoCapacityBudget(0);
+            }
+            showToast('Restored full original carrier video.', 'info');
+        }
+
+        trimStartInput?.addEventListener('input', () => {
+            setTrimPresetActive(null);
+            syncTrimInputs(trimStartInput.value, trimEndInput?.value);
+        });
+        trimEndInput?.addEventListener('input', () => {
+            setTrimPresetActive(null);
+            syncTrimInputs(trimStartInput?.value, trimEndInput.value);
+        });
+        trimStartRange?.addEventListener('input', () => {
+            setTrimPresetActive(null);
+            syncTrimInputs(trimStartRange.value, trimEndRange?.value);
+        });
+        trimEndRange?.addEventListener('input', () => {
+            setTrimPresetActive(null);
+            syncTrimInputs(trimStartRange?.value, trimEndRange.value);
+        });
+        btnTrimSetStartNow?.addEventListener('click', () => {
+            if (!previewPlayer) return;
+            setTrimPresetActive(null);
+            const cur = videoEmbedState.isTrimmed ? (videoEmbedState.trimStartSec + (previewPlayer.currentTime || 0)) : (previewPlayer.currentTime || 0);
+            syncTrimInputs(cur, trimEndInput?.value);
+        });
+        btnTrimSetEndNow?.addEventListener('click', () => {
+            if (!previewPlayer) return;
+            setTrimPresetActive(null);
+            const cur = videoEmbedState.isTrimmed ? (videoEmbedState.trimStartSec + (previewPlayer.currentTime || 0)) : (previewPlayer.currentTime || 0);
+            syncTrimInputs(trimStartInput?.value, cur);
+        });
+        trimPresetBtns.forEach(btn => {
+            btn.addEventListener('click', async () => {
+                setTrimPresetActive(btn);
+                const len = btn.dataset.trimLen;
+                if (len === 'full') {
+                    await resetToFullOriginalVideo();
+                } else {
+                    const sec = parseFloat(len);
+                    await applyVideoTrim(0, Math.min(sec, videoEmbedState.originalDuration || sec));
+                }
+            });
+        });
+        btnApplyTrim?.addEventListener('click', async () => {
+            await applyVideoTrim(trimStartInput?.value || 0, trimEndInput?.value || videoEmbedState.originalDuration);
+        });
+        btnResetTrim?.addEventListener('click', async () => {
+            await resetToFullOriginalVideo();
+        });
+
         async function handleVideoFile(file) {
             if (!isVideoFile(file)) {
                 showToast('Please select a valid video file (MP4, AVI, MOV, WebM).', 'error');
@@ -5698,6 +6012,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
             videoEmbedState.videoFile = file;
             videoEmbedState.videoSessionId = null;
+            videoEmbedState.originalVideoFile = file;
+            videoEmbedState.originalVideoSessionId = null;
+            videoEmbedState.isTrimmed = false;
+            if (trimPanel) trimPanel.style.display = 'none';
             videoEmbedState.lastCapacitySignature = '';
             videoEmbedState.singleFrameCapacity = 0;
             videoEmbedState.totalVideoCapacity = 0;
@@ -5759,46 +6077,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 videoEmbedState.videoSessionId = data.videoSessionId || null;
+                videoEmbedState.originalVideoFile = file;
+                videoEmbedState.originalVideoSessionId = data.videoSessionId || null;
                 videoEmbedState.videoFps = data.fps || 30;
                 videoEmbedState.videoTotalFrames = data.totalFrames || 0;
                 videoEmbedState.videoDuration = data.durationSec || 0;
                 videoEmbedState.videoWidth = data.width;
                 videoEmbedState.videoHeight = data.height;
+                initTrimPanelForOriginal(data.durationSec || 0, data.totalFrames || 0, data.fps || 30);
 
                 if (metaBadge) {
                     metaBadge.textContent = `${data.width}×${data.height} • ${Math.round(data.fps)}fps • ${data.totalFrames} frames`;
                     metaBadge.style.display = 'inline-block';
                 }
 
-                const img = new Image();
-                img.onload = () => {
-                    videoEmbedState.referenceFrameImageObj = img;
-                    if (vCanvas) {
-                        vCanvas.width = img.naturalWidth;
-                        vCanvas.height = img.naturalHeight;
-                        vCanvas.style.display = 'block';
-                    }
-                    if (vPlaceholder) vPlaceholder.style.display = 'none';
-
-                    videoEmbedState.roi = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
-                    videoEmbedState.overlayImageObj = null;
-
-                    document.getElementById('video-roi-x').value = 0;
-                    document.getElementById('video-roi-y').value = 0;
-                    document.getElementById('video-roi-w').value = img.naturalWidth;
-                    document.getElementById('video-roi-h').value = img.naturalHeight;
-
-                    const blob = dataUrlToBlob(frameBase64);
-                    if (blob) {
-                        videoEmbedState.referenceFrameBlob = blob;
-                        videoEmbedState.referenceFrameFile = new File([blob], 'reference_frame.png', { type: 'image/png' });
-                    }
-
-                    redrawVideoCanvas();
-                    updateVideoCapacityBudget();
-                    showToast('Reference frame extracted! Ready for ROI & steganography.', 'success');
-                };
-                img.src = frameBase64;
+                await loadReferenceFrameIntoCanvas(frameBase64);
+                showToast('Reference frame extracted! Ready for ROI & steganography.', 'success');
             } catch (err) {
                 showToast(`Video analysis error: ${err.message}`, 'error');
             }

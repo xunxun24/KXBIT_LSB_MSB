@@ -757,5 +757,55 @@ namespace FypKarls.Tests
                 try { Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void VideoTrimmer_TrimVideoSegment_TrimsDurationAndPreservesAudioAndFallback()
+        {
+            string ffmpeg = VideoAudioPreserver.ResolveFfmpegPath();
+            string tempDir = Path.Combine(Path.GetTempPath(), $"karls_trimtest_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            string srcMp4 = Path.Combine(tempDir, "source_2s.mp4");
+            string trimmedMp4 = Path.Combine(tempDir, "trimmed_1s.mp4");
+            string fallbackTarget = Path.Combine(tempDir, "trimmed_fallback.mp4");
+
+            try
+            {
+                // Generate 2.0s MP4 (10 fps = 20 frames) with AAC audio
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = ffmpeg,
+                    Arguments = $"-y -f lavfi -i testsrc=size=160x120:rate=10:duration=2.0 -f lavfi -i sine=frequency=440:duration=2.0 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \"{srcMp4}\"",
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using (var proc = System.Diagnostics.Process.Start(psi))
+                {
+                    Assert.NotNull(proc);
+                    string err = proc!.StandardError.ReadToEnd();
+                    Assert.True(proc.WaitForExit(15000), err);
+                    Assert.Equal(0, proc.ExitCode);
+                }
+
+                // 1. FFmpeg path: trim [0.5s, 1.5s] -> ~1.0s (~10 frames) with audio preserved
+                var res = VideoTrimmer.TrimVideoSegment(srcMp4, trimmedMp4, 0.5, 1.5, ffmpeg);
+                Assert.True(res.Success, res.ErrorMessage);
+                Assert.True(res.UsedFfmpeg);
+                Assert.InRange(res.DurationSec, 0.8, 1.2);
+                Assert.InRange(res.TotalFrames, 8, 12);
+                Assert.NotNull(VideoAudioPreserver.DetectSourceAudioCodec(res.OutputPath, ffmpeg));
+
+                // 2. OpenCV fallback path when ffmpeg executable is unavailable
+                var fbRes = VideoTrimmer.TrimVideoSegment(srcMp4, fallbackTarget, 0.5, 1.5, "nonexistent_ffmpeg_binary_xyz");
+                Assert.True(fbRes.Success, fbRes.ErrorMessage);
+                Assert.False(fbRes.UsedFfmpeg);
+                Assert.EndsWith(".avi", fbRes.OutputPath, StringComparison.OrdinalIgnoreCase);
+                Assert.InRange(fbRes.TotalFrames, 8, 12);
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

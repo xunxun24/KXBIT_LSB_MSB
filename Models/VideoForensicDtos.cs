@@ -173,6 +173,25 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    public class VideoTrimResponseDto
+    {
+        public bool Success { get; set; }
+        public string? VideoSessionId { get; set; }
+        public string? TrimmedVideoUrl { get; set; }
+        public string? WebPreviewUrl { get; set; }
+        public string? FileName { get; set; }
+        public long FileSizeBytes { get; set; }
+        public string? FrameBase64 { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public double Fps { get; set; }
+        public double DurationSec { get; set; }
+        public int TotalFrames { get; set; }
+        public double TrimStartSec { get; set; }
+        public double TrimEndSec { get; set; }
+        public string? ErrorMessage { get; set; }
+    }
+
     public class VideoCapacityCheckDto
     {
         public bool Success { get; set; }
