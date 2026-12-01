@@ -113,9 +113,35 @@ namespace FypKarls.Controllers
             return PhysicalFile(cached.FilePath, cached.ContentType, fileName, enableRangeProcessing: true);
         }
 
+        [HttpGet("web-preview")]
+        public IActionResult GetWebPreview([FromQuery] string key)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+                return BadRequest();
+
+            string previewKey = "vid_preview_" + key;
+            if (_downloadCache.TryGetValue(previewKey, out var cachedPreview) && System.IO.File.Exists(cachedPreview.FilePath))
+            {
+                return PhysicalFile(cachedPreview.FilePath, "video/mp4", "preview.mp4", enableRangeProcessing: true);
+            }
+
+            if (!_downloadCache.TryGetValue(key, out var sourceEntry) || !System.IO.File.Exists(sourceEntry.FilePath))
+            {
+                return NotFound(new { success = false, errorMessage = "Video session expired or not found." });
+            }
+
+            string? generatedKey = GenerateWebPreviewKey(sourceEntry.FilePath, previewKey);
+            if (!string.IsNullOrEmpty(generatedKey) && _downloadCache.TryGetValue(generatedKey, out var newlyCached) && System.IO.File.Exists(newlyCached.FilePath))
+            {
+                return PhysicalFile(newlyCached.FilePath, "video/mp4", "preview.mp4", enableRangeProcessing: true);
+            }
+
+            return StatusCode(503, new { success = false, errorMessage = "Could not generate web preview stream." });
+        }
+
         private static string ResolveFfmpegPath() => VideoAudioPreserver.ResolveFfmpegPath();
 
-        private string? GenerateWebPreviewUrl(string inputVideoPath)
+        private string? GenerateWebPreviewKey(string inputVideoPath, string? explicitKey = null)
         {
             string? tempPreviewMp4 = null;
             try
@@ -125,7 +151,7 @@ namespace FypKarls.Controllers
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = ffmpegPath,
-                    Arguments = $"-y -i \"{inputVideoPath}\" -vf \"scale='min(640,iw)':-2\" -c:v libx264 -pix_fmt yuv420p -preset ultrafast -crf 28 -threads 2 -c:a aac -b:a 96k -movflags +faststart \"{tempPreviewMp4}\"",
+                    Arguments = $"-y -threads 1 -i \"{inputVideoPath}\" -t 15 -vf \"scale='min(640,iw)':-2\" -c:v libx264 -pix_fmt yuv420p -preset ultrafast -crf 28 -rc-lookahead 4 -c:a aac -b:a 96k -movflags +faststart \"{tempPreviewMp4}\"",
                     RedirectStandardOutput = false,
                     RedirectStandardError = false,
                     UseShellExecute = false,
@@ -134,16 +160,16 @@ namespace FypKarls.Controllers
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
-                    bool exited = proc.WaitForExit(20000);
+                    bool exited = proc.WaitForExit(30000);
                     if (!exited)
                     {
                         try { proc.Kill(); } catch { }
                     }
                     if (exited && proc.ExitCode == 0 && System.IO.File.Exists(tempPreviewMp4) && new System.IO.FileInfo(tempPreviewMp4).Length > 0)
                     {
-                        string previewKey = "vid_preview_" + Guid.NewGuid().ToString("N");
+                        string previewKey = string.IsNullOrWhiteSpace(explicitKey) ? ("vid_preview_" + Guid.NewGuid().ToString("N")) : explicitKey;
                         CacheDownloadFile(previewKey, tempPreviewMp4, "video/mp4", ".mp4", moveSource: true);
-                        return $"/api/videoid/download?key={previewKey}&name=preview.mp4";
+                        return previewKey;
                     }
                 }
             }
@@ -159,6 +185,12 @@ namespace FypKarls.Controllers
                 }
             }
             return null;
+        }
+
+        private string? GenerateWebPreviewUrl(string inputVideoPath)
+        {
+            string? previewKey = GenerateWebPreviewKey(inputVideoPath);
+            return string.IsNullOrEmpty(previewKey) ? null : $"/api/videoid/download?key={previewKey}&name=preview.mp4";
         }
 
         [HttpPost("generate-web-preview")]
@@ -1393,241 +1425,244 @@ namespace FypKarls.Controllers
 
             try
             {
-                using var capture = new VideoCapture(tempIn);
-                if (!capture.IsOpened())
-                {
-                    return Ok(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "Could not open video stream for embedding." });
-                }
-
-                int width = (int)capture.Get(VideoCaptureProperties.FrameWidth);
-                int height = (int)capture.Get(VideoCaptureProperties.FrameHeight);
-                double fps = capture.Get(VideoCaptureProperties.Fps);
-                if (fps <= 0) fps = 30.0;
-                int totalFrames = (int)capture.Get(VideoCaptureProperties.FrameCount);
-                double durationSec = totalFrames > 0 ? (double)totalFrames / fps : 0;
-
-                using var firstFrame = new Mat();
-                if (!capture.Read(firstFrame) || firstFrame.Empty())
-                {
-                    return Ok(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "Could not decode video frames." });
-                }
-
-                capture.Set(VideoCaptureProperties.PosFrames, 0);
-
-                PixelEngine firstFrameEngine = BmpHandler.MatToPixelEngine(firstFrame);
-                RoiMask videoRoi = CreateRoiMask(firstFrameEngine, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight);
-
-                RoiType rType = RoiType.Full;
-                if (string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase)) rType = RoiType.AiDetection;
-                else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase)) rType = RoiType.GrayscaleEdge;
-                else if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase)) rType = RoiType.ManualBox;
-
-                RoiBorderMarker.AnalyzeRoi(videoRoi, out int rx, out int ry, out int rw, out int rh, out _);
-                RoiMask coreMask = (rType == RoiType.ManualBox || rType == RoiType.Full)
-                    ? RoiBorderMarker.GetCoreMask(firstFrameEngine.Width, firstFrameEngine.Height, rx, ry, rw, rh)
-                    : RoiBorderMarker.SeparateBorderAndCore(videoRoi).coreMask;
-
-                CustomLsbConfig? customConfig = ParseKarlsConfig(configJson);
-                // Derive cryptographic keys ONCE for the entire video instead of re-running 100k PBKDF2 iterations per frame
-                byte[] pwdKey = KeyDerivation.DeriveKey(password, Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
-                byte[] beaconMask = RoiBorderMarker.DeriveBeaconMask(password);
-
-                int firstFrameCap;
-                if (!VideoIntervalCapacityAnalyzer.TryGetCachedFrameCapacity(
-                    videoSessionId, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, pwdKey, customConfig, 0, out firstFrameCap, out _))
-                {
-                    firstFrameCap = CapacityCalculator.CalculateCapacityBytes(firstFrameEngine, coreMask, pwdKey, customConfig);
-                }
-
-                int interval = frameInterval > 0 ? frameInterval : 1;
-                // Determine the minimum valid frame capacity across the chosen Temporal Frame Interval
-                // so watermark sizing and capacity reporting match the true bottleneck frame, not just Frame 0.
-                int minBaselineCap = firstFrameCap;
-                double minBaselineCov = coreMask.CoveragePercent;
-                if (logoFile != null && logoFile.Length > 0)
-                {
-                    var preScan = VideoIntervalCapacityAnalyzer.AnalyzeVideoIntervalCapacityFromFile(
-                        tempIn,
-                        interval,
-                        roiMode ?? "full",
-                        roiX,
-                        roiY,
-                        roiWidth,
-                        roiHeight,
-                        pwdKey,
-                        customConfig,
-                        videoSessionId,
-                        HttpContext.RequestAborted);
-                    if (preScan.Success && preScan.SingleFrameCapacityBytes > 0)
-                    {
-                        minBaselineCap = preScan.SingleFrameCapacityBytes;
-                        minBaselineCov = preScan.RoiCoveragePercent;
-                    }
-                }
-                int singleFrameCap = minBaselineCap;
-
-                byte[]? logoBytes = null;
-                if (logoFile != null && logoFile.Length > 0)
-                {
-                    int msgBytesLen = Encoding.UTF8.GetByteCount(message);
-                    int overhead = 250;
-                    int maxLogoBudget = Math.Max(200, singleFrameCap - msgBytesLen - overhead);
-
-                    using var msLogo = new MemoryStream();
-                    logoFile.CopyTo(msLogo);
-                    byte[] rawLogoBytes = msLogo.ToArray();
-
-                    if (rawLogoBytes.Length <= maxLogoBudget)
-                    {
-                        logoBytes = rawLogoBytes;
-                    }
-                    else
-                    {
-                        try
-                        {
-                            using var logoMat = Cv2.ImDecode(rawLogoBytes, ImreadModes.Unchanged);
-                            if (logoMat != null && !logoMat.Empty())
-                            {
-                                int origMaxDim = Math.Max(logoMat.Width, logoMat.Height);
-                                var candidateDims = new List<int> { 256, 200, 160, 128, 96, 64, 48, 32 };
-                                byte[] bestBytes = rawLogoBytes;
-
-                                foreach (int targetDim in candidateDims)
-                                {
-                                    if (targetDim > origMaxDim) continue;
-                                    double scale = Math.Min((double)targetDim / logoMat.Width, (double)targetDim / logoMat.Height);
-                                    int newW = Math.Max(1, (int)Math.Round(logoMat.Width * scale));
-                                    int newH = Math.Max(1, (int)Math.Round(logoMat.Height * scale));
-
-                                    using var resizedMat = new Mat();
-                                    Cv2.Resize(logoMat, resizedMat, new OpenCvSharp.Size(newW, newH), 0, 0, InterpolationFlags.Area);
-
-                                    Cv2.ImEncode(".png", resizedMat, out byte[] candidate, new ImageEncodingParam(ImwriteFlags.PngCompression, 6));
-                                    bestBytes = candidate;
-                                    if (candidate.Length <= maxLogoBudget) break;
-                                }
-                                logoBytes = bestBytes;
-                            }
-                            else logoBytes = rawLogoBytes;
-                        }
-                        catch { logoBytes = rawLogoBytes; }
-                    }
-                }
-
-                byte[] structuredPayload = PayloadBuilder.Build(password, Encoding.UTF8.GetBytes(message), logoBytes);
-
-                using var writer = _engine.CreateLosslessVideoWriter(tempOut, fps, width, height);
-
+                int width, height;
+                double fps, durationSec;
+                int totalFrames;
                 int frameIndex = 0;
                 int embeddedCount = 0;
-                int lastPayloadSize = structuredPayload.Length;
+                int lastPayloadSize = 0;
                 double totalPsnr = 0;
                 int actualMinCap = int.MaxValue;
-                double actualMinCov = minBaselineCov;
+                double actualMinCov = 100.0;
                 long actualTotalCap = 0;
+                int singleFrameCap = 0;
+                byte[]? logoBytes = null;
 
-                bool isAi = string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase);
-                bool isCanny = string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase);
-                bool isDynamicPerFrame = isAi || isCanny;
-                int firstRoiPixels = Math.Max(1, videoRoi.EligiblePixelCount);
-
-                // Reset capture position to frame 0 to maintain exact 1-to-1 temporal frame synchronization.
-                // Every frame is read and written exactly once (zero duplicate frames, zero off-by-one frame shift).
-                capture.Set(VideoCaptureProperties.PosFrames, 0);
-                frameIndex = 0;
-
-                using var frame = new Mat();
-                while (capture.Read(frame) && !frame.Empty())
+                // Explicitly scope OpenCV capture & writer so native decoder/encoder buffers are freed BEFORE FFmpeg spawns
                 {
-                    // Encrypt every 'interval' frames (Frame 0 is always included since 0 % interval == 0)
-                    bool shouldEmbed = (frameIndex % interval == 0);
-                    if (shouldEmbed)
+                    using var capture = new VideoCapture(tempIn);
+                    if (!capture.IsOpened())
                     {
-                        PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
+                        return Ok(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "Could not open video stream for embedding." });
+                    }
 
-                        // Dynamic per-frame ROI regeneration for AI Silhouette and Grayscale Canny edges
-                        // (Frame 0 reuses already-computed videoRoi to avoid duplicate inference)
-                        RoiMask currentFrameRoi = frameIndex == 0
-                            ? videoRoi
-                            : (isDynamicPerFrame ? CreateRoiMask(pe, roiMode!, 0, 0, 0, 0) : videoRoi);
+                    width = (int)capture.Get(VideoCaptureProperties.FrameWidth);
+                    height = (int)capture.Get(VideoCaptureProperties.FrameHeight);
+                    fps = capture.Get(VideoCaptureProperties.Fps);
+                    if (fps <= 0) fps = 30.0;
+                    totalFrames = (int)capture.Get(VideoCaptureProperties.FrameCount);
+                    durationSec = totalFrames > 0 ? (double)totalFrames / fps : 0;
 
-                        // If AI or Canny detected 0 eligible pixels on this frame, DO NOT EMBED into this frame!
-                        // Write the raw pristine frame to guarantee zero out-of-ROI or background modification!
-                        if (currentFrameRoi.EligiblePixelCount > 0)
+                    using var firstFrame = new Mat();
+                    if (!capture.Read(firstFrame) || firstFrame.Empty())
+                    {
+                        return Ok(new VideoEmbedSecretResponseDto { Success = false, ErrorMessage = "Could not decode video frames." });
+                    }
+
+                    capture.Set(VideoCaptureProperties.PosFrames, 0);
+
+                    PixelEngine firstFrameEngine = BmpHandler.MatToPixelEngine(firstFrame);
+                    RoiMask videoRoi = CreateRoiMask(firstFrameEngine, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight);
+
+                    RoiType rType = RoiType.Full;
+                    if (string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase)) rType = RoiType.AiDetection;
+                    else if (string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase)) rType = RoiType.GrayscaleEdge;
+                    else if (string.Equals(roiMode, "manual", StringComparison.OrdinalIgnoreCase)) rType = RoiType.ManualBox;
+
+                    RoiBorderMarker.AnalyzeRoi(videoRoi, out int rx, out int ry, out int rw, out int rh, out _);
+                    RoiMask coreMask = (rType == RoiType.ManualBox || rType == RoiType.Full)
+                        ? RoiBorderMarker.GetCoreMask(firstFrameEngine.Width, firstFrameEngine.Height, rx, ry, rw, rh)
+                        : RoiBorderMarker.SeparateBorderAndCore(videoRoi).coreMask;
+
+                    CustomLsbConfig? customConfig = ParseKarlsConfig(configJson);
+                    byte[] pwdKey = KeyDerivation.DeriveKey(password, Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
+                    byte[] beaconMask = RoiBorderMarker.DeriveBeaconMask(password);
+
+                    int firstFrameCap;
+                    if (!VideoIntervalCapacityAnalyzer.TryGetCachedFrameCapacity(
+                        videoSessionId, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, pwdKey, customConfig, 0, out firstFrameCap, out _))
+                    {
+                        firstFrameCap = CapacityCalculator.CalculateCapacityBytes(firstFrameEngine, coreMask, pwdKey, customConfig);
+                    }
+
+                    int interval = frameInterval > 0 ? frameInterval : 1;
+                    int minBaselineCap = firstFrameCap;
+                    double minBaselineCov = coreMask.CoveragePercent;
+                    if (logoFile != null && logoFile.Length > 0)
+                    {
+                        var preScan = VideoIntervalCapacityAnalyzer.AnalyzeVideoIntervalCapacityFromFile(
+                            tempIn,
+                            interval,
+                            roiMode ?? "full",
+                            roiX,
+                            roiY,
+                            roiWidth,
+                            roiHeight,
+                            pwdKey,
+                            customConfig,
+                            videoSessionId,
+                            HttpContext.RequestAborted);
+                        if (preScan.Success && preScan.SingleFrameCapacityBytes > 0)
                         {
-                            int curRx = rx, curRy = ry, curRw = rw, curRh = rh;
-                            if (isDynamicPerFrame && frameIndex > 0)
-                            {
-                                RoiBorderMarker.AnalyzeRoi(currentFrameRoi, out curRx, out curRy, out curRw, out curRh, out _);
-                            }
+                            minBaselineCap = preScan.SingleFrameCapacityBytes;
+                            minBaselineCov = preScan.RoiCoveragePercent;
+                        }
+                    }
+                    singleFrameCap = minBaselineCap;
+                    actualMinCov = minBaselineCov;
 
-                            int knownFrameCap = 0;
-                            if (frameIndex == 0)
-                            {
-                                knownFrameCap = firstFrameCap;
-                            }
-                            else if (VideoIntervalCapacityAnalyzer.TryGetCachedFrameCapacity(
-                                videoSessionId, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, pwdKey, customConfig, frameIndex, out int cachedFrameCap, out _))
-                            {
-                                knownFrameCap = cachedFrameCap;
-                            }
+                    if (logoFile != null && logoFile.Length > 0)
+                    {
+                        int msgBytesLen = Encoding.UTF8.GetByteCount(message);
+                        int overhead = 250;
+                        int maxLogoBudget = Math.Max(200, singleFrameCap - msgBytesLen - overhead);
 
-                            var embedResult = EmbedWorkflow.ExecutePrebuilt(
-                                pe,
-                                currentFrameRoi,
-                                password,
-                                structuredPayload,
-                                pwdKey,
-                                beaconMask,
-                                rType,
-                                curRx,
-                                curRy,
-                                curRw,
-                                curRh,
-                                customConfig,
-                                skipFullCapacityScan: frameIndex > 0 && knownFrameCap <= 0,
-                                knownCapacityBytes: knownFrameCap);
+                        using var msLogo = new MemoryStream();
+                        logoFile.CopyTo(msLogo);
+                        byte[] rawLogoBytes = msLogo.ToArray();
 
-                            if (embedResult.Success)
+                        if (rawLogoBytes.Length <= maxLogoBudget)
+                        {
+                            logoBytes = rawLogoBytes;
+                        }
+                        else
+                        {
+                            try
                             {
-                                embeddedCount++;
-                                lastPayloadSize = embedResult.PayloadSize;
-                                int reportedFrameCap = embedResult.AvailableCapacity > 0
-                                    ? embedResult.AvailableCapacity
-                                    : (isDynamicPerFrame
-                                        ? Math.Max(embedResult.PayloadSize, (int)Math.Round(firstFrameCap * ((double)currentFrameRoi.EligiblePixelCount / firstRoiPixels)))
-                                        : firstFrameCap);
-
-                                actualTotalCap += reportedFrameCap;
-                                if (reportedFrameCap > 0 && reportedFrameCap < actualMinCap)
+                                using var logoMat = Cv2.ImDecode(rawLogoBytes, ImreadModes.Unchanged);
+                                if (logoMat != null && !logoMat.Empty())
                                 {
-                                    actualMinCap = reportedFrameCap;
-                                    actualMinCov = embedResult.RoiCoverage;
+                                    int origMaxDim = Math.Max(logoMat.Width, logoMat.Height);
+                                    var candidateDims = new List<int> { 256, 200, 160, 128, 96, 64, 48, 32 };
+                                    byte[] bestBytes = rawLogoBytes;
+
+                                    foreach (int targetDim in candidateDims)
+                                    {
+                                        if (targetDim > origMaxDim) continue;
+                                        double scale = Math.Min((double)targetDim / logoMat.Width, (double)targetDim / logoMat.Height);
+                                        int newW = Math.Max(1, (int)Math.Round(logoMat.Width * scale));
+                                        int newH = Math.Max(1, (int)Math.Round(logoMat.Height * scale));
+
+                                        using var resizedMat = new Mat();
+                                        Cv2.Resize(logoMat, resizedMat, new OpenCvSharp.Size(newW, newH), 0, 0, InterpolationFlags.Area);
+
+                                        Cv2.ImEncode(".png", resizedMat, out byte[] candidate, new ImageEncodingParam(ImwriteFlags.PngCompression, 6));
+                                        bestBytes = candidate;
+                                        if (candidate.Length <= maxLogoBudget) break;
+                                    }
+                                    logoBytes = bestBytes;
                                 }
-
-                                using Mat modifiedMat = BmpHandler.PixelEngineToMat(pe);
-                                using Mat bgrMat = new Mat();
-                                Cv2.CvtColor(modifiedMat, bgrMat, ColorConversionCodes.BGRA2BGR);
-
-                                using Mat diffMat = new Mat();
-                                Cv2.Absdiff(frame, bgrMat, diffMat);
-                                Scalar s = Cv2.Sum(diffMat);
-                                double sumDiff = s.Val0 + s.Val1 + s.Val2;
-                                double p = sumDiff > 0 ? (20 * Math.Log10(255.0 / (Math.Sqrt(sumDiff / (width * height * 3.0))))) : 99.0;
-                                totalPsnr += p;
-
-                                writer.Write(bgrMat);
-                                frameIndex++;
-                                continue;
+                                else logoBytes = rawLogoBytes;
                             }
+                            catch { logoBytes = rawLogoBytes; }
                         }
                     }
 
-                    writer.Write(frame);
-                    frameIndex++;
+                    byte[] structuredPayload = PayloadBuilder.Build(password, Encoding.UTF8.GetBytes(message), logoBytes);
+                    lastPayloadSize = structuredPayload.Length;
+
+                    using var writer = _engine.CreateLosslessVideoWriter(tempOut, fps, width, height);
+
+                    bool isAi = string.Equals(roiMode, "ai", StringComparison.OrdinalIgnoreCase);
+                    bool isCanny = string.Equals(roiMode, "grayscale", StringComparison.OrdinalIgnoreCase) || string.Equals(roiMode, "canny", StringComparison.OrdinalIgnoreCase);
+                    bool isDynamicPerFrame = isAi || isCanny;
+                    int firstRoiPixels = Math.Max(1, videoRoi.EligiblePixelCount);
+
+                    capture.Set(VideoCaptureProperties.PosFrames, 0);
+                    frameIndex = 0;
+
+                    using var frame = new Mat();
+                    using var bgrMat = new Mat();
+                    using var diffMat = new Mat();
+                    while (capture.Read(frame) && !frame.Empty())
+                    {
+                        bool shouldEmbed = (frameIndex % interval == 0);
+                        if (shouldEmbed)
+                        {
+                            PixelEngine pe = BmpHandler.MatToPixelEngine(frame);
+
+                            RoiMask currentFrameRoi = frameIndex == 0
+                                ? videoRoi
+                                : (isDynamicPerFrame ? CreateRoiMask(pe, roiMode!, 0, 0, 0, 0) : videoRoi);
+
+                            if (currentFrameRoi.EligiblePixelCount > 0)
+                            {
+                                int curRx = rx, curRy = ry, curRw = rw, curRh = rh;
+                                if (isDynamicPerFrame && frameIndex > 0)
+                                {
+                                    RoiBorderMarker.AnalyzeRoi(currentFrameRoi, out curRx, out curRy, out curRw, out curRh, out _);
+                                }
+
+                                int knownFrameCap = 0;
+                                if (frameIndex == 0)
+                                {
+                                    knownFrameCap = firstFrameCap;
+                                }
+                                else if (VideoIntervalCapacityAnalyzer.TryGetCachedFrameCapacity(
+                                    videoSessionId, roiMode ?? "full", roiX, roiY, roiWidth, roiHeight, pwdKey, customConfig, frameIndex, out int cachedFrameCap, out _))
+                                {
+                                    knownFrameCap = cachedFrameCap;
+                                }
+
+                                var embedResult = EmbedWorkflow.ExecutePrebuilt(
+                                    pe,
+                                    currentFrameRoi,
+                                    password,
+                                    structuredPayload,
+                                    pwdKey,
+                                    beaconMask,
+                                    rType,
+                                    curRx,
+                                    curRy,
+                                    curRw,
+                                    curRh,
+                                    customConfig,
+                                    skipFullCapacityScan: frameIndex > 0 && knownFrameCap <= 0,
+                                    knownCapacityBytes: knownFrameCap);
+
+                                if (embedResult.Success)
+                                {
+                                    embeddedCount++;
+                                    lastPayloadSize = embedResult.PayloadSize;
+                                    int reportedFrameCap = embedResult.AvailableCapacity > 0
+                                        ? embedResult.AvailableCapacity
+                                        : (isDynamicPerFrame
+                                            ? Math.Max(embedResult.PayloadSize, (int)Math.Round(firstFrameCap * ((double)currentFrameRoi.EligiblePixelCount / firstRoiPixels)))
+                                            : firstFrameCap);
+
+                                    actualTotalCap += reportedFrameCap;
+                                    if (reportedFrameCap > 0 && reportedFrameCap < actualMinCap)
+                                    {
+                                        actualMinCap = reportedFrameCap;
+                                        actualMinCov = embedResult.RoiCoverage;
+                                    }
+
+                                    using Mat modifiedMat = BmpHandler.PixelEngineToMat(pe);
+                                    Cv2.CvtColor(modifiedMat, bgrMat, ColorConversionCodes.BGRA2BGR);
+
+                                    Cv2.Absdiff(frame, bgrMat, diffMat);
+                                    Scalar s = Cv2.Sum(diffMat);
+                                    double sumDiff = s.Val0 + s.Val1 + s.Val2;
+                                    double p = sumDiff > 0 ? (20 * Math.Log10(255.0 / (Math.Sqrt(sumDiff / (width * height * 3.0))))) : 99.0;
+                                    totalPsnr += p;
+
+                                    writer.Write(bgrMat);
+                                    frameIndex++;
+                                    if ((frameIndex & 15) == 0) GC.Collect(1, GCCollectionMode.Optimized);
+                                    continue;
+                                }
+                            }
+                        }
+
+                        writer.Write(frame);
+                        frameIndex++;
+                    }
+
+                    writer.Release();
                 }
 
-                writer.Release();
+                // Force native OpenCV buffer cleanup before launching FFmpeg processes on memory-constrained containers
+                GC.Collect(1, GCCollectionMode.Optimized);
 
                 if (embeddedCount == 0)
                 {
@@ -1643,9 +1678,6 @@ namespace FypKarls.Controllers
                     ? VideoAudioPreserver.TryPreserveAudio(tempOut, tempIn)
                     : new AudioPreserveResult(false, false, "Disabled by user");
 
-                // Generate browser-compatible H.264 MP4 web preview BEFORE moving tempOut into disk download cache
-                string? webPreviewUrl = GenerateWebPreviewUrl(tempOut);
-
                 long outSize = new FileInfo(tempOut).Length;
                 string videoBase64 = outSize <= 8_000_000
                     ? $"data:{(outExt == ".mp4" ? "video/mp4" : "video/avi")};base64," + Convert.ToBase64String(System.IO.File.ReadAllBytes(tempOut))
@@ -1657,6 +1689,8 @@ namespace FypKarls.Controllers
                 CacheDownloadFile(cacheKey, tempOut, mimeType, outExt, moveSource: true);
 
                 string stegoVideoUrl = $"/api/videoid/download?key={cacheKey}&name={Uri.EscapeDataString(outName)}";
+                // Defer x264 web preview encoding to /api/videoid/web-preview so heavy libx264 never stalls/OOMs the embed response
+                string webPreviewUrl = $"/api/videoid/web-preview?key={cacheKey}";
 
                 double avgPsnr = embeddedCount > 0 ? Math.Round(totalPsnr / embeddedCount, 2) : 75.0;
                 int finalMinCap = actualMinCap < int.MaxValue ? actualMinCap : singleFrameCap;
@@ -1834,7 +1868,9 @@ namespace FypKarls.Controllers
                     logoBase64 = $"data:{mime};base64," + Convert.ToBase64String(extractResult.LogoBytes);
                 }
 
-                string? webPreviewUrl = GenerateWebPreviewUrl(tempIn);
+                string? webPreviewUrl = string.Equals(ext, ".mp4", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : GenerateWebPreviewUrl(tempIn);
 
                 return Ok(new VideoExtractSecretResponseDto
                 {

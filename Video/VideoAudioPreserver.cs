@@ -120,7 +120,7 @@ namespace FypKarls.Video
                     var psi = new ProcessStartInfo
                     {
                         FileName = ffmpeg,
-                        Arguments = $"-y -i \"{videoOnlyAviPath}\" -i \"{sourceVideoPath}\" -map 0:v:0 -map 1:a:0 -c:v copy {audioArgs} \"{tempMuxPath}\"",
+                        Arguments = $"-y -threads 1 -i \"{videoOnlyAviPath}\" -i \"{sourceVideoPath}\" -map 0:v:0 -map 1:a:0 -c:v copy {audioArgs} \"{tempMuxPath}\"",
                         RedirectStandardOutput = false,
                         RedirectStandardError = true,
                         UseShellExecute = false,

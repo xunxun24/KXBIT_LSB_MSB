@@ -35,17 +35,21 @@ COPY --from=build /app/publish .
 # Verify all native .so dependencies resolve cleanly at image build time
 RUN echo "/app" > /etc/ld.so.conf.d/app.conf && ldconfig && \
     for f in /app/*.so /app/runtimes/linux-x64/native/*.so; do \
-      if [ -f "$f" ]; then \
-        echo "Checking $f..."; \
-        ldd "$f"; \
-        if ldd "$f" | grep -q "not found"; then echo "Missing shared lib in $f"; exit 1; fi; \
-      fi; \
+    if [ -f "$f" ]; then \
+    echo "Checking $f..."; \
+    ldd "$f"; \
+    if ldd "$f" | grep -q "not found"; then echo "Missing shared lib in $f"; exit 1; fi; \
+    fi; \
     done
 
-# Tune .NET GC for 512MB container memory limits (Render Free Tier)
+# Tune .NET GC & native thread pools for 512MB / 0.1 vCPU container limits (Render Free Tier)
 ENV LD_LIBRARY_PATH=/app
-ENV DOTNET_GCHeapHardLimit=0x10000000
-ENV DOTNET_GCConserveMemory=5
+ENV DOTNET_GCHeapHardLimit=0x0A000000
+ENV DOTNET_GCConserveMemory=7
+ENV OMP_NUM_THREADS=1
+ENV OPENBLAS_NUM_THREADS=1
+ENV MKL_NUM_THREADS=1
+ENV OPENCV_FOR_THREADS_NUM=1
 ENV ASPNETCORE_ENVIRONMENT=Production
 
 EXPOSE 10000
