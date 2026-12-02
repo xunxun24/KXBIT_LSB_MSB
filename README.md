@@ -1,6 +1,6 @@
-# BitShield FYP — MSB-Based Image Encryption Using Pixel Permutation, RGB Channel Permutation and 2-MSB XOR Encryption
+# KXBIT FYP — Customizable Multi-Stage Image & Short-Video Encryption Platform
 
-A client-side web-based reversible image encryption, AI-assisted selective region encryption, and steganography suite built with HTML5, CSS3, and Vanilla JavaScript, deployed on **Cloudflare Pages**.
+A full-stack MVC web platform for customizable, mathematically lossless still-image (PNG `msBX` v2) and short-video (Matroska `.mkv` FFV1 v3 `bgr0`) encryption with AI-assisted selective region protection, built with HTML5, CSS3, Vanilla JavaScript, and Node.js, deployed on **Render**.
 
 ---
 

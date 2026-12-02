@@ -1,7 +1,7 @@
 {
   "name": "fyp_msb_1_video",
   "version": "1.0.0",
-  "description": "A client-side web-based reversible image encryption, AI-assisted selective region encryption, and steganography suite built with HTML5, CSS3, and Vanilla JavaScript, deployed on **Cloudflare Pages**.",
+  "description": "KXBIT: Full-stack MVC web platform for customizable multi-stage lossless image (PNG) and short-video (Matroska FFV1) encryption with AI-assisted selective region protection, deployed on Render.",
   "main": "server.js",
   "engines": {
     "node": ">=18.0.0"
