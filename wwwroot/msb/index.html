@@ -42,6 +42,17 @@
       html.kxbit-embedded .app-container {
         padding: 0 10px calc(20px + env(safe-area-inset-bottom, 0px)) 10px;
         gap: 12px;
+        max-width: 100%;
+        overflow-x: hidden;
+      }
+      html.kxbit-embedded .grid-2col {
+        grid-template-columns: minmax(0, 1fr) !important;
+      }
+      html.kxbit-embedded .grid-2col > *,
+      html.kxbit-embedded .panel,
+      html.kxbit-embedded .glass {
+        min-width: 0;
+        max-width: 100%;
       }
       html.kxbit-embedded .app-header {
         position: sticky;

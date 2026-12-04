@@ -5172,3 +5172,242 @@ code {
     image-rendering: crisp-edges;
     image-rendering: pixelated;
 }
+
+
+/* ==========================================================================
+   MOBILE HANDPHONE OVERFLOW & LAYOUT FIX (320px - 768px)
+   Prevents any grid, table, flex row, canvas, or inline style from pushing
+   content outside the mobile phone viewport.
+   ========================================================================== */
+@media (max-width: 768px) {
+    html,
+    body {
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: hidden !important;
+        -webkit-text-size-adjust: 100%;
+    }
+
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
+
+    .studio-view,
+    .main-container,
+    .tab-content,
+    .video-tab-content {
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: hidden !important;
+    }
+
+    /* Force single-column grids to strictly respect viewport width (minmax(0, 1fr)) */
+    .two-column-layout,
+    .workbench-grid,
+    .deploy-cards-grid,
+    .comparator-upload-row,
+    .dual-dropzone-grid {
+        grid-template-columns: minmax(0, 1fr) !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        gap: 0.9rem !important;
+    }
+
+    .two-column-layout > *,
+    .workbench-grid > *,
+    .control-panel,
+    .preview-panel,
+    .canvas-panel,
+    .card,
+    .panel,
+    .control-group,
+    .sub-panel {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+    }
+
+    .control-panel,
+    .preview-panel,
+    .canvas-panel,
+    .card,
+    .panel {
+        padding: 0.85rem !important;
+        gap: 0.9rem !important;
+    }
+
+    /* Prevent flex rows, headers, and button groups from overflowing horizontally */
+    [style*="display: flex"],
+    [style*="display:flex"] {
+        flex-wrap: wrap !important;
+        max-width: 100% !important;
+    }
+
+    .nav-tabs,
+    .studio-switcher {
+        flex-wrap: nowrap !important;
+    }
+
+    .panel-header,
+    .card-header,
+    .control-label-row,
+    .karls-preset-bar,
+    .karls-presets,
+    .preset-buttons,
+    .preview-toolbar,
+    .canvas-toolbar,
+    .action-buttons,
+    .btn-group {
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+        max-width: 100% !important;
+    }
+
+    .panel-header h2 {
+        font-size: 1.05rem !important;
+        word-break: break-word;
+    }
+
+    .file-info-badge,
+    .clickable-dropzone,
+    .mini-dropzone {
+        max-width: 100% !important;
+        flex-wrap: wrap !important;
+    }
+
+    .file-name,
+    .dropzone-filename {
+        max-width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    /* Collapse multi-column CSS grids cleanly on phones */
+    .radio-cards,
+    .radio-card-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 0.5rem !important;
+    }
+
+    .radio-card .radio-card-body,
+    .radio-card .card-body {
+        padding: 0.65rem 0.45rem !important;
+    }
+
+    .radio-card .radio-title,
+    .radio-card .card-title {
+        font-size: 0.8rem !important;
+    }
+
+    .coords-grid,
+    .metrics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 0.5rem !important;
+    }
+
+    /* Override wide inline-styled grids in lsb.html so nothing exceeds phone width */
+    [style*="repeat(4, 1fr)"],
+    [style*="repeat(3, 1fr)"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    [style*="1fr auto 1fr auto 1.3fr"],
+    [style*="minmax(340px, 1fr)"] {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    /* Compact RGB Bit-Plane Matrix Tables so all 7 columns fit comfortably inside 320px+ */
+    .karls-matrix-wrap,
+    .clsb-matrix-wrap,
+    .table-wrap {
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .karls-matrix-table,
+    .clsb-matrix-table {
+        width: 100% !important;
+        max-width: 100% !important;
+        table-layout: fixed !important;
+        font-size: 0.72rem !important;
+    }
+
+    .karls-matrix-table th,
+    .karls-matrix-table td,
+    .clsb-matrix-table th,
+    .clsb-matrix-table td {
+        padding: 6px 2px !important;
+        text-align: center !important;
+        white-space: nowrap !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .karls-matrix-table .karls-depth-badge,
+    .clsb-matrix-table .badge {
+        font-size: 0.65rem !important;
+        padding: 2px 4px !important;
+    }
+
+    /* Ensure images, canvases, and videos stay strictly inside their cards */
+    img,
+    canvas,
+    video {
+        max-width: 100% !important;
+        height: auto;
+    }
+
+    .canvas-container,
+    .preview-box,
+    .diff-canvas-wrap {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-height: 180px !important;
+        overflow: hidden !important;
+    }
+
+    /* Keep buttons and inputs inside phone screen */
+    button,
+    .btn {
+        max-width: 100% !important;
+        white-space: normal !important;
+        word-break: break-word;
+    }
+
+    input,
+    select,
+    textarea {
+        max-width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    /* Fix bottom fixed sub-nav-bar (overrides later sticky rule at line 5115) */
+    .sub-nav-bar {
+        position: fixed !important;
+        top: auto !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        z-index: 9999 !important;
+    }
+
+    #nav-btn-goto-video-embed {
+        margin-left: 0 !important;
+    }
+
+    .studio-switcher {
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    .studio-tab-btn {
+        min-width: 0 !important;
+        white-space: nowrap !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
