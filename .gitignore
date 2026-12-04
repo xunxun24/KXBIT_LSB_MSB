@@ -1,3 +1,33 @@
+# Node.js & Frontend dependencies
 node_modules/
+
+# .NET Build artifacts & IDE folders
+bin/
+obj/
+Tests/bin/
+Tests/obj/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local Windows binaries & temp logs
+*.exe
+*.bat
 *.log
+__pycache__/
+scratch/
+~$*
+
+# Large reports & temporary exports
+*.pdf
+*.xlsx
+*.zip
+figures/
+tools/
+OpenCvStandardBenchmark/
+Assignment Report/*
+
+# OS metadata
 .DS_Store
+Thumbs.db

@@ -1,0 +1,22 @@
+# Exclude build outputs & local tools from Docker context
+node_modules/
+bin/
+obj/
+Tests/
+scratch/
+tools/
+figures/
+OpenCvStandardBenchmark/
+__pycache__/
+.git/
+.vs/
+.vscode/
+*.exe
+*.bat
+*.docx
+*.pdf
+*.xlsx
+*.py
+*.zip
+*.log
+~$*

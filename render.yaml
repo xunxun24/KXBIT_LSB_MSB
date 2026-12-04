@@ -1,9 +1,11 @@
 services:
   - type: web
-    name: kxbit-fyp-mvc
-    runtime: node
+    name: kxbit-unified-platform
+    runtime: docker
     plan: free
-    buildCommand: ""
-    startCommand: npm start
-    healthCheckPath: /api/health
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
     autoDeploy: true
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production

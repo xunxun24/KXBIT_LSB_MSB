@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KXBIT Platform — LSB Steganography &amp; MSB Reversible Scrambling</title>
+  <meta name="description"
+    content="KXBIT Unified Multimedia Security Platform combining LSB Steganography (Image/Video Data Hiding, Forensic Watermarking & Blind Auto-Extraction) and MSB Reversible Scrambling (0-Pixel-Difference Image & Video Encryption).">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" href="/kxbit-logo.png">
+  <link rel="apple-touch-icon" href="/kxbit-logo.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap"
+    rel="stylesheet">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('kxbit-unified-theme') || localStorage.getItem('karls_theme') || localStorage.getItem('kxbit-theme') || 'dark';
+        document.documentElement.setAttribute('data-theme', saved === 'light' ? 'light' : 'dark');
+      } catch (e) { }
+    })();
+  </script>
+
+  <style>
+    :root {
+      --shell-height: 60px;
+      --bg-header: #0b101d;
+      --bg-body: #070a12;
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --text-primary: #f1f5f9;
+      --text-muted: #94a3b8;
+      --pill-bg: rgba(15, 23, 42, 0.85);
+      --lsb-accent: #06b6d4;
+      --lsb-glow: rgba(6, 182, 212, 0.28);
+      --msb-accent: #8b5cf6;
+      --msb-glow: rgba(139, 92, 246, 0.28);
+      --btn-bg: rgba(30, 41, 59, 0.85);
+      --btn-hover: rgba(51, 65, 85, 0.95);
+    }
+
+    html[data-theme="light"] {
+      --bg-header: #ffffff;
+      --bg-body: #f1f5f9;
+      --border-subtle: rgba(15, 23, 42, 0.12);
+      --text-primary: #0f172a;
+      --text-muted: #475569;
+      --pill-bg: #f1f5f9;
+      --lsb-accent: #0284c7;
+      --lsb-glow: rgba(2, 132, 199, 0.22);
+      --msb-accent: #7c3aed;
+      --msb-glow: rgba(124, 58, 237, 0.22);
+      --btn-bg: #f1f5f9;
+      --btn-hover: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-body);
+      color: var(--text-primary);
+    }
+
+    .unified-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    .unified-header {
+      height: var(--shell-height);
+      min-height: var(--shell-height);
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      gap: 14px;
+      z-index: 100;
+      box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      object-fit: cover;
+      border: 1px solid var(--border-subtle);
+      background: #0f172a;
+    }
+
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      line-height: 1;
+    }
+
+    .brand-kx {
+      color: #38bdf8;
+    }
+
+    .brand-bit {
+      color: #a78bfa;
+    }
+
+    html[data-theme="light"] .brand-kx {
+      color: #0284c7;
+    }
+
+    html[data-theme="light"] .brand-bit {
+      color: #6d28d9;
+    }
+
+    .brand-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, rgba(6, 182, 212, 0.16), rgba(139, 92, 246, 0.18));
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+    }
+
+    .module-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--pill-bg);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .module-tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      padding: 8px 18px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .module-tab:hover {
+      color: var(--text-primary);
+      background: rgba(148, 163, 184, 0.1);
+    }
+
+    .module-tab .tab-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      opacity: 0.85;
+      background: rgba(148, 163, 184, 0.14);
+    }
+
+    .module-tab[data-module="lsb"].active {
+      color: #ffffff;
+      background: linear-gradient(135deg, #0891b2, #0284c7);
+      border-color: rgba(56, 189, 248, 0.45);
+      box-shadow: 0 4px 14px var(--lsb-glow);
+    }
+
+    .module-tab[data-module="lsb"].active .tab-pill {
+      background: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+    }
+
+    .module-tab[data-module="msb"].active {
+      color: #ffffff;
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      border-color: rgba(167, 139, 250, 0.45);
+      box-shadow: 0 4px 14px var(--msb-glow);
+    }
+
+    .module-tab[data-module="msb"].active .tab-pill {
+      background: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .theme-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--btn-bg);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.18s ease, transform 0.12s ease;
+    }
+
+    .theme-btn:hover {
+      background: var(--btn-hover);
+    }
+
+    .workspace-stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg-body);
+    }
+
+    .module-frame {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: none;
+      background: transparent;
+    }
+
+    .module-frame.active {
+      display: block;
+    }
+
+    @media (max-width: 900px) {
+      .unified-header {
+        padding: 0 10px;
+        gap: 8px;
+      }
+
+      .brand-badge,
+      .module-tab .tab-pill {
+        display: none;
+      }
+
+      .module-tab {
+        padding: 7px 12px;
+        font-size: 0.82rem;
+      }
+
+      .theme-btn span.theme-text {
+        display: none;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .brand-title {
+        display: none;
+      }
+
+      .module-tab {
+        padding: 6px 9px;
+        font-size: 0.76rem;
+        gap: 5px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="unified-shell">
+    <header class="unified-header">
+      <div class="brand-block">
+        <img src="/kxbit-logo.png" alt="KXBIT Logo" class="brand-logo">
+        <div class="brand-title">
+          <span><span class="brand-kx">KX</span><span class="brand-bit">BIT</span></span>
+          <span class="brand-badge">LSB + MSB Suite</span>
+        </div>
+      </div>
+
+      <nav class="module-tabs" role="tablist" aria-label="KXBIT Platform Modules">
+        <button type="button" class="module-tab active" id="tab-lsb" data-module="lsb" role="tab"
+          aria-selected="true"
+          title="Image &amp; Video Data Hiding, Steganography, Video Watermarking &amp; Blind Auto-Extraction">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <circle cx="12" cy="11" r="2.5" />
+          </svg>
+          <span>LSB Steganography</span>
+          <span class="tab-pill">KARLS</span>
+        </button>
+
+        <button type="button" class="module-tab" id="tab-msb" data-module="msb" role="tab" aria-selected="false"
+          title="0-Pixel-Difference Lossless Image &amp; Video Encryption / Decryption (7 Modules)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span>MSB Reversible Scrambling</span>
+          <span class="tab-pill">0-DIFF</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="theme-btn" id="unified-theme-toggle" title="Switch Light / Dark Mode">
+          <span id="unified-theme-icon">🌙</span>
+          <span class="theme-text" id="unified-theme-label">Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace-stage">
+      <iframe id="frame-lsb" class="module-frame active" title="LSB Steganography Workspace"
+        data-src="/lsb.html?embedded=1" allow="clipboard-read; clipboard-write"></iframe>
+      <iframe id="frame-msb" class="module-frame" title="MSB Reversible Scrambling Workspace"
+        data-src="/msb/index.html?embedded=1" allow="clipboard-read; clipboard-write"></iframe>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const tabLsb = document.getElementById('tab-lsb');
+      const tabMsb = document.getElementById('tab-msb');
+      const frameLsb = document.getElementById('frame-lsb');
+      const frameMsb = document.getElementById('frame-msb');
+      const themeBtn = document.getElementById('unified-theme-toggle');
+      const themeIcon = document.getElementById('unified-theme-icon');
+      const themeLabel = document.getElementById('unified-theme-label');
+
+      function getCurrentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      }
+
+      function syncThemeToFrame(iframe, theme) {
+        if (!iframe || !iframe.contentWindow) return;
+        try {
+          iframe.contentWindow.postMessage({ type: 'kxbit-theme-change', theme: theme }, window.location.origin);
+        } catch (e) { }
+      }
+
+      function applyUnifiedTheme(theme) {
+        const normalized = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', normalized);
+        if (themeIcon) themeIcon.textContent = normalized === 'light' ? '☀️' : '🌙';
+        if (themeLabel) themeLabel.textContent = normalized === 'light' ? 'Light' : 'Dark';
+        try {
+          localStorage.setItem('kxbit-unified-theme', normalized);
+          localStorage.setItem('karls_theme', normalized);
+          localStorage.setItem('kxbit-theme', normalized);
+        } catch (e) { }
+        syncThemeToFrame(frameLsb, normalized);
+        syncThemeToFrame(frameMsb, normalized);
+      }
+
+      function ensureFrameLoaded(iframe) {
+        if (iframe && !iframe.getAttribute('src')) {
+          iframe.setAttribute('src', iframe.getAttribute('data-src'));
+        }
+      }
+
+      function switchModule(moduleName, updateHash) {
+        const target = moduleName === 'msb' ? 'msb' : 'lsb';
+
+        tabLsb.classList.toggle('active', target === 'lsb');
+        tabLsb.setAttribute('aria-selected', target === 'lsb' ? 'true' : 'false');
+        tabMsb.classList.toggle('active', target === 'msb');
+        tabMsb.setAttribute('aria-selected', target === 'msb' ? 'true' : 'false');
+
+        frameLsb.classList.toggle('active', target === 'lsb');
+        frameMsb.classList.toggle('active', target === 'msb');
+
+        if (target === 'lsb') {
+          ensureFrameLoaded(frameLsb);
+        } else {
+          ensureFrameLoaded(frameMsb);
+        }
+
+        try {
+          localStorage.setItem('kxbit-active-module', target);
+        } catch (e) { }
+
+        if (updateHash !== false) {
+          history.replaceState(null, '', '#' + target);
+        }
+      }
+
+      tabLsb.addEventListener('click', function () { switchModule('lsb', true); });
+      tabMsb.addEventListener('click', function () { switchModule('msb', true); });
+
+      themeBtn.addEventListener('click', function () {
+        applyUnifiedTheme(getCurrentTheme() === 'light' ? 'dark' : 'light');
+      });
+
+      frameLsb.addEventListener('load', function () {
+        syncThemeToFrame(frameLsb, getCurrentTheme());
+      });
+      frameMsb.addEventListener('load', function () {
+        syncThemeToFrame(frameMsb, getCurrentTheme());
+      });
+
+      window.addEventListener('hashchange', function () {
+        const h = (window.location.hash || '').replace('#', '').toLowerCase();
+        if (h === 'lsb' || h === 'msb') {
+          switchModule(h, false);
+        }
+      });
+
+      // Initialize theme and active module
+      applyUnifiedTheme(getCurrentTheme());
+
+      const hashModule = (window.location.hash || '').replace('#', '').toLowerCase();
+      let initialModule = 'lsb';
+      if (hashModule === 'msb' || hashModule === 'lsb') {
+        initialModule = hashModule;
+      } else {
+        try {
+          const savedModule = localStorage.getItem('kxbit-active-module');
+          if (savedModule === 'msb' || savedModule === 'lsb') {
+            initialModule = savedModule;
+          }
+        } catch (e) { }
+      }
+      switchModule(initialModule, false);
+    })();
+  </script>
+</body>
+
+</html>
