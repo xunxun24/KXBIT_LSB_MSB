@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>KXBit - Adaptive Steganography & Forensic Video DRM Platform</title>
     <meta name="description"
         content="State-of-the-art Web-based Key-Adaptive ROI LSB Steganography, Forensic Video Watermarking, DRM Leak Tracing, and Multi-Tier Authorization.">
@@ -42,6 +42,24 @@
         html.kxbit-embedded .app-header .header-container {
             justify-content: center;
             min-height: auto;
+        }
+        @media (max-width: 768px) {
+            html.kxbit-embedded,
+            html.kxbit-embedded body {
+                overflow-x: hidden;
+                max-width: 100%;
+            }
+            html.kxbit-embedded .app-header {
+                padding: 6px 10px !important;
+            }
+            html.kxbit-embedded .studio-switcher {
+                margin-top: 0 !important;
+            }
+            html.kxbit-embedded .studio-tab-btn {
+                min-height: 38px;
+                font-size: 0.82rem;
+                padding: 7px 10px;
+            }
         }
     </style>
     <script>

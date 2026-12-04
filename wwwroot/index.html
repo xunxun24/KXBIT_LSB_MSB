@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>KXBIT Platform — LSB Steganography &amp; MSB Reversible Scrambling</title>
   <meta name="description"
     content="KXBIT Unified Multimedia Security Platform combining LSB Steganography (Image/Video Data Hiding, Forensic Watermarking & Blind Auto-Extraction) and MSB Reversible Scrambling (0-Pixel-Difference Image & Video Encryption).">
@@ -67,32 +67,36 @@
     html,
     body {
       height: 100%;
+      height: 100dvh;
       width: 100%;
       overflow: hidden;
       font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg-body);
       color: var(--text-primary);
+      -webkit-tap-highlight-color: transparent;
     }
 
     .unified-shell {
       display: flex;
       flex-direction: column;
       height: 100vh;
-      width: 100vw;
+      height: 100dvh;
+      width: 100%;
+      padding-top: env(safe-area-inset-top, 0px);
     }
 
     .unified-header {
-      height: var(--shell-height);
       min-height: var(--shell-height);
       background: var(--bg-header);
       border-bottom: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 18px;
+      padding: 8px 18px;
       gap: 14px;
       z-index: 100;
       box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
+      flex-shrink: 0;
     }
 
     .brand-block {
@@ -248,6 +252,7 @@
     .workspace-stage {
       position: relative;
       flex: 1;
+      min-height: 0;
       width: 100%;
       overflow: hidden;
       background: var(--bg-body);
@@ -267,10 +272,14 @@
       display: block;
     }
 
+    .tab-label-mobile {
+      display: none;
+    }
+
     @media (max-width: 900px) {
       .unified-header {
-        padding: 0 10px;
-        gap: 8px;
+        padding: 8px 12px;
+        gap: 10px;
       }
 
       .brand-badge,
@@ -279,24 +288,85 @@
       }
 
       .module-tab {
-        padding: 7px 12px;
-        font-size: 0.82rem;
-      }
-
-      .theme-btn span.theme-text {
-        display: none;
+        padding: 8px 12px;
+        font-size: 0.84rem;
       }
     }
 
-    @media (max-width: 560px) {
+    /* Mobile Handphone Layout: Compact brand row + full-width 50/50 thumb-friendly LSB/MSB switcher */
+    @media (max-width: 680px) {
+      .unified-header {
+        flex-wrap: wrap;
+        padding: 8px 10px 9px;
+        gap: 8px;
+        min-height: auto;
+      }
+
+      .brand-block {
+        order: 1;
+        gap: 8px;
+      }
+
+      .brand-logo {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+      }
+
       .brand-title {
-        display: none;
+        font-size: 1rem;
+      }
+
+      .header-actions {
+        order: 2;
+        margin-left: auto;
+      }
+
+      .theme-btn {
+        padding: 6px 10px;
+        font-size: 0.78rem;
+        min-height: 34px;
+      }
+
+      .module-tabs {
+        order: 3;
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px;
+        padding: 4px;
+        border-radius: 11px;
       }
 
       .module-tab {
-        padding: 6px 9px;
-        font-size: 0.76rem;
-        gap: 5px;
+        width: 100%;
+        justify-content: center;
+        padding: 9px 8px;
+        min-height: 40px;
+        font-size: 0.8rem;
+        gap: 6px;
+        border-radius: 8px;
+      }
+
+      .module-tab svg {
+        width: 15px;
+        height: 15px;
+        flex-shrink: 0;
+      }
+    }
+
+    @media (max-width: 400px) {
+      .tab-label-desktop {
+        display: none;
+      }
+
+      .tab-label-mobile {
+        display: inline;
+      }
+
+      .module-tab {
+        font-size: 0.78rem;
+        padding: 8px 6px;
       }
     }
   </style>
@@ -322,7 +392,8 @@
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             <circle cx="12" cy="11" r="2.5" />
           </svg>
-          <span>LSB Steganography</span>
+          <span class="tab-label-desktop">LSB Steganography</span>
+          <span class="tab-label-mobile">LSB Stego</span>
           <span class="tab-pill">KARLS</span>
         </button>
 
@@ -333,7 +404,8 @@
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
-          <span>MSB Reversible Scrambling</span>
+          <span class="tab-label-desktop">MSB Reversible Scrambling</span>
+          <span class="tab-label-mobile">MSB Scrambling</span>
           <span class="tab-pill">0-DIFF</span>
         </button>
       </nav>
