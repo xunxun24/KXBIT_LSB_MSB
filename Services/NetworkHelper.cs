@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace FypKarls.Services
 {
+    /// <summary>Resolves host LAN IPv4 addresses, proxy client IPs, and hardware BIOS UUIDs for audit binding.</summary>
     public static class NetworkHelper
     {
         private static string? _cachedLocalIp = null;

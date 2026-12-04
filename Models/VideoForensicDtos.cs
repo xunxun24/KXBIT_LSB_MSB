@@ -2,6 +2,7 @@ using System.Collections.Generic;
 
 namespace FypKarls.Models
 {
+    /// <summary>Recipient metadata bound to each batch forensic watermarked video copy.</summary>
     public class ForensicCustomerItem
     {
         public string? UserId { get; set; }
@@ -9,11 +10,12 @@ namespace FypKarls.Models
         public string? Email { get; set; }
         public string? Department { get; set; }
         public string? Role { get; set; }
-        public string? CustomerId { get; set; }
-        public string? CustomerName { get; set; }
+        public string? CustomerId { get; set; }     // Legacy alias for UserId
+        public string? CustomerName { get; set; }   // Legacy alias for UserName
         public string? ClientIp { get; set; }
         public string? DeviceFingerprint { get; set; }
 
+        /// <summary>Returns trimmed UserId, falling back to legacy CustomerId or "10001".</summary>
         public string GetEffectiveUserId()
         {
             if (!string.IsNullOrWhiteSpace(UserId)) return UserId.Trim();
@@ -21,6 +23,7 @@ namespace FypKarls.Models
             return "10001";
         }
 
+        /// <summary>Returns trimmed UserName, falling back to legacy CustomerName or "Authorized User".</summary>
         public string GetEffectiveUserName()
         {
             if (!string.IsNullOrWhiteSpace(UserName)) return UserName.Trim();
@@ -29,6 +32,7 @@ namespace FypKarls.Models
         }
     }
 
+    /// <summary>Decoded forensic DRM identity, lease status, and secret payload from a suspect video.</summary>
     public class VideoForensicExtractResponseDto
     {
         public bool Success { get; set; }
@@ -62,6 +66,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Per-recipient output summary produced during batch forensic video generation.</summary>
     public class GeneratedCustomerVideoItem
     {
         public string UserId { get; set; } = string.Empty;
@@ -84,6 +89,7 @@ namespace FypKarls.Models
         public bool IsExpired { get; set; }
     }
 
+    /// <summary>Batch DRM export response containing ZIP download URL and generated recipient items.</summary>
     public class VideoForensicBatchResponseDto
     {
         public bool Success { get; set; }
@@ -97,6 +103,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Public asset ledger item returned by the distributed asset registry API.</summary>
     public class DistributedAssetItemDto
     {
         public string AssetId { get; set; } = string.Empty;
@@ -119,6 +126,7 @@ namespace FypKarls.Models
         public string MasterVideoName { get; set; } = string.Empty;
     }
 
+    /// <summary>Envelope for filtered distributed forensic video listings.</summary>
     public class DistributedAssetsListResponseDto
     {
         public bool Success { get; set; }
@@ -127,6 +135,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Video-level PSNR/MSE/SSIM summary and frame comparison list (up to 180 frames).</summary>
     public class VideoCompareResponseDto
     {
         public bool Success { get; set; }
@@ -142,6 +151,7 @@ namespace FypKarls.Models
         public List<VideoFrameDiffDto> Frames { get; set; } = new();
     }
 
+    /// <summary>Frame-level PSNR, channel bit deltas, and 40x+55 visual difference heatmap.</summary>
     public class VideoFrameDiffDto
     {
         public int FrameIndex { get; set; }
@@ -159,6 +169,7 @@ namespace FypKarls.Models
         public string? DiffHeatmapBase64 { get; set; }
     }
 
+    /// <summary>Captured reference PNG frame, video metadata, and cached session identifier.</summary>
     public class VideoFrameExtractDto
     {
         public bool Success { get; set; }
@@ -173,6 +184,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Trimmed MP4 clip metadata, cached session ID, and initial ROI reference frame.</summary>
     public class VideoTrimResponseDto
     {
         public bool Success { get; set; }
@@ -192,6 +204,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Multi-frame bottleneck byte budget and LUT capacity scan telemetry.</summary>
     public class VideoCapacityCheckDto
     {
         public bool Success { get; set; }
@@ -211,6 +224,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Video secret embedding result with FFV1 download URL, deferred web preview URL, and PSNR stats.</summary>
     public class VideoEmbedSecretResponseDto
     {
         public bool Success { get; set; }
@@ -233,6 +247,7 @@ namespace FypKarls.Models
         public string? ErrorMessage { get; set; }
     }
 
+    /// <summary>Blind video extraction result including decrypted payload, optional logo, and detected ROI/matrix.</summary>
     public class VideoExtractSecretResponseDto
     {
         public bool Success { get; set; }

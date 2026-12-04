@@ -21,6 +21,7 @@ namespace FypKarls.Video
         private static readonly ConcurrentDictionary<string, (string TempPath, string FileName, DateTime CreatedAt)> _videoUploadCache = new();
         private static readonly ConcurrentDictionary<string, (int CapacityBytes, double CoveragePercent, DateTime CreatedAt)> _intervalScanCache = new();
 
+        /// <summary>Resolves the YOLOv8n-seg ONNX model path from bin output or working directory.</summary>
         public static string ResolveYoloModelPath()
         {
             string path1 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models", "yolov8n-seg.onnx");
@@ -30,6 +31,7 @@ namespace FypKarls.Video
             return path1;
         }
 
+        /// <summary>Deserializes a Custom RGB Bit-Plane Matrix JSON string into CustomLsbConfig.</summary>
         public static CustomLsbConfig? ParseKarlsConfig(string? configJson)
         {
             if (string.IsNullOrWhiteSpace(configJson)) return null;
@@ -41,6 +43,7 @@ namespace FypKarls.Video
             catch { return null; }
         }
 
+        /// <summary>Generates a spatial ROI mask for a frame ("ai", "canny"/"grayscale", "manual", or "full").</summary>
         public static RoiMask CreateRoiMask(PixelEngine engine, string roiMode, int rx, int ry, int rw, int rh)
         {
             string mode = (roiMode ?? "full").ToLowerInvariant();
@@ -83,6 +86,7 @@ namespace FypKarls.Video
             return fullMask;
         }
 
+        /// <summary>Evicts uploaded temp videos and cached capacity scans older than 45 minutes.</summary>
         public static void PruneExpiredSessions()
         {
             var cutoff = DateTime.UtcNow.AddMinutes(-45);
@@ -106,6 +110,7 @@ namespace FypKarls.Video
             }
         }
 
+        /// <summary>Registers a temporary uploaded or trimmed video on disk and returns its session ID.</summary>
         public static string RegisterUploadedVideo(string tempPath, string fileName)
         {
             string sessionId = "vsid_" + Guid.NewGuid().ToString("N");
@@ -113,11 +118,13 @@ namespace FypKarls.Video
             return sessionId;
         }
 
+        /// <summary>Looks up a cached session video path on disk by session ID.</summary>
         public static bool TryGetCachedVideoPath(string? videoSessionId, out string tempPath)
         {
             return TryGetCachedVideoInfo(videoSessionId, out tempPath, out _);
         }
 
+        /// <summary>Retrieves both temp path and original filename for an active video session.</summary>
         public static bool TryGetCachedVideoInfo(string? videoSessionId, out string tempPath, out string fileName)
         {
             tempPath = string.Empty;
@@ -132,6 +139,7 @@ namespace FypKarls.Video
             return false;
         }
 
+        /// <summary>Checks whether a sampled frame's core capacity is already memoized for this config.</summary>
         public static bool TryGetCachedFrameCapacity(
             string? videoSessionId,
             string roiMode,
@@ -164,6 +172,7 @@ namespace FypKarls.Video
             return false;
         }
 
+        /// <summary>Computes usable interior core bytes (excluding perimeter beacon) for one frame.</summary>
         public static (int CapacityBytes, double CoveragePercent) ComputeSingleFrameCapacity(
             PixelEngine engine,
             string roiMode,
@@ -233,6 +242,7 @@ namespace FypKarls.Video
             return (singleFrameBytes, Math.Round(coreMask.CoveragePercent, 2));
         }
 
+        /// <summary>Scans video frames at Temporal Frame Interval using a prebuilt bit-count LUT to find min/total capacity.</summary>
         public static VideoCapacityCheckDto AnalyzeVideoIntervalCapacityFromFile(
             string videoPath,
             int frameInterval,

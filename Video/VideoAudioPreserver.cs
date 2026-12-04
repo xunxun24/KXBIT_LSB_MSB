@@ -6,16 +6,14 @@ using System.Text.RegularExpressions;
 
 namespace FypKarls.Video
 {
+    /// <summary>Outcome of lossless audio stream muxing alongside an FFV1 stego video track.</summary>
     public record AudioPreserveResult(
         bool AudioPreserved,
         bool SourceHasAudio,
         string AudioCodecInfo,
         string? ErrorMessage = null);
 
-    /// <summary>
-    /// Losslessly preserves the source video's audio track in FFV1 AVI stego outputs via FFmpeg
-    /// stream-copying the video bitstream (-c:v copy) so LSB-embedded pixels remain 100% intact.
-    /// </summary>
+    /// <summary>Remuxes the original audio track into an FFV1 AVI via `-c:v copy` so LSB pixels remain untouched.</summary>
     public static class VideoAudioPreserver
     {
         private static readonly HashSet<string> AviNativeCopyCodecs = new(StringComparer.OrdinalIgnoreCase)
@@ -27,6 +25,7 @@ namespace FypKarls.Video
             @"Stream\s+#\d+:\d+(?:\[[^\]]+\])?(?:\([^)]*\))?:\s+Audio:\s+([a-zA-Z0-9_]+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>Locates ffmpeg binary on standard Windows paths or system PATH (Docker/Linux).</summary>
         public static string ResolveFfmpegPath()
         {
             string[] candidates =
@@ -44,6 +43,7 @@ namespace FypKarls.Video
             return "ffmpeg";
         }
 
+        /// <summary>Probes the first audio codec name in sourceVideoPath using FFmpeg banner output.</summary>
         public static string? DetectSourceAudioCodec(string sourceVideoPath, string? ffmpegPath = null)
         {
             if (string.IsNullOrWhiteSpace(sourceVideoPath) || !File.Exists(sourceVideoPath))
@@ -73,6 +73,7 @@ namespace FypKarls.Video
             return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
         }
 
+        /// <summary>Muxes original audio onto videoOnlyAviPath using stream-copy video (-c:v copy) and PCM/MP3 fallback.</summary>
         public static AudioPreserveResult TryPreserveAudio(
             string videoOnlyAviPath,
             string sourceVideoPath,

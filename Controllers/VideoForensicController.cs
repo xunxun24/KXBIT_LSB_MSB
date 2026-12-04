@@ -19,6 +19,7 @@ using FypKarls.Cryptography;
 
 namespace FypKarls.Controllers
 {
+    /// <summary>REST API controller for FFV1 video steganography, trimming, audio muxing, DRM forensic watermarking, and video comparison.</summary>
     [ApiController]
     [Route("api/videoid")]
     [Route("api/videoforensic")]
@@ -27,11 +28,13 @@ namespace FypKarls.Controllers
         private static readonly ConcurrentDictionary<string, (string FilePath, string ContentType, long Length, DateTime CreatedAt)> _downloadCache = new();
         private readonly VideoForensicEngine _engine;
 
+        /// <summary>Initializes VideoForensicController with a VideoForensicEngine instance.</summary>
         public VideoForensicController()
         {
             _engine = new VideoForensicEngine();
         }
 
+        /// <summary>Returns the temporary disk cache directory backing zero-copy PhysicalFile downloads.</summary>
         private static string GetDownloadCacheDir()
         {
             string dir = Path.Combine(Path.GetTempPath(), "karls_dl_cache");
@@ -39,6 +42,7 @@ namespace FypKarls.Controllers
             return dir;
         }
 
+        /// <summary>Evicts expired (>20 min) cached files and oldest entries when disk usage exceeds 1.5 GB.</summary>
         private static void CleanupDownloadCache(long incomingBytes)
         {
             var cutoff = DateTime.UtcNow.AddMinutes(-20);
@@ -76,6 +80,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Writes raw bytes into the disk-backed download cache for range-supported streaming.</summary>
         private static void CacheDownloadData(string key, byte[] data, string contentType, string ext = ".bin")
         {
             CleanupDownloadCache(data.Length);
@@ -84,6 +89,7 @@ namespace FypKarls.Controllers
             _downloadCache[key] = (filePath, contentType, data.Length, DateTime.UtcNow);
         }
 
+        /// <summary>Registers an existing disk file in the download cache by moving or copying it.</summary>
         private static long CacheDownloadFile(string key, string sourcePath, string contentType, string ext, bool moveSource = true)
         {
             long len = new FileInfo(sourcePath).Length;
@@ -101,6 +107,7 @@ namespace FypKarls.Controllers
             return len;
         }
 
+        /// <summary>Streams a cached FFV1 AVI/ZIP asset directly from disk with HTTP Range support.</summary>
         [HttpGet("download")]
         public IActionResult DownloadFile([FromQuery] string key, [FromQuery] string? name)
         {
@@ -113,6 +120,7 @@ namespace FypKarls.Controllers
             return PhysicalFile(cached.FilePath, cached.ContentType, fileName, enableRangeProcessing: true);
         }
 
+        /// <summary>Lazily generates or streams a cached H.264/AAC browser preview MP4 for a stego video key.</summary>
         [HttpGet("web-preview")]
         public IActionResult GetWebPreview([FromQuery] string key)
         {
@@ -141,6 +149,7 @@ namespace FypKarls.Controllers
 
         private static string ResolveFfmpegPath() => VideoAudioPreserver.ResolveFfmpegPath();
 
+        /// <summary>Transcodes up to 15s (max 640px wide, 1 thread) into a faststart H.264 MP4 preview.</summary>
         private string? GenerateWebPreviewKey(string inputVideoPath, string? explicitKey = null)
         {
             string? tempPreviewMp4 = null;
@@ -193,6 +202,7 @@ namespace FypKarls.Controllers
             return string.IsNullOrEmpty(previewKey) ? null : $"/api/videoid/download?key={previewKey}&name=preview.mp4";
         }
 
+        /// <summary>Transcodes an uploaded video into an H.264/AAC MP4 preview stream URL.</summary>
         [HttpPost("generate-web-preview")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -226,6 +236,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Returns client IP, BIOS UUID device fingerprint, and host metadata for audit binding.</summary>
         [HttpGet("client-network-info")]
         public IActionResult GetClientNetworkInfo()
         {
@@ -243,6 +254,7 @@ namespace FypKarls.Controllers
             });
         }
 
+        /// <summary>Downloads a persistent registered forensic DRM video asset by ID.</summary>
         [HttpGet("download-asset")]
         public IActionResult DownloadAsset([FromQuery] string id)
         {
@@ -260,6 +272,7 @@ namespace FypKarls.Controllers
             return File(asset.FileBytes, "video/avi", asset.FileName);
         }
 
+        /// <summary>Lists distributed forensic DRM videos filtered by optional userId, role, or Bearer token.</summary>
         [HttpGet("distributed-assets")]
         public IActionResult GetDistributedAssets(
             [FromQuery] string? userId,
@@ -294,6 +307,7 @@ namespace FypKarls.Controllers
             });
         }
 
+        /// <summary>Generates per-recipient forensic DRM watermarked AVI copies and bundles them into a ZIP archive.</summary>
         [HttpPost("distribute-batch")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -565,6 +579,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Embeds hierarchical 3-role (Employee, Manager, Admin) encrypted secret payloads into a carrier video.</summary>
         [HttpPost("embed-multitier")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -626,6 +641,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Scans a suspect video across keyframes to decode forensic DRM identity and RBAC tier secrets.</summary>
         [HttpPost("extract-forensics")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -718,6 +734,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Compares up to 180 matched frames between original and stego videos returning PSNR curves and 40x+55 heatmaps.</summary>
         [HttpPost("compare-video")]
         [HttpPost("compare")]
         [RequestSizeLimit(2_147_483_648)]
@@ -989,6 +1006,7 @@ namespace FypKarls.Controllers
 
         #region Embed Secret (Video) Endpoints & Helpers
 
+        /// <summary>Locates yolov8n-seg.onnx for AI ROI segmentation.</summary>
         private static string GetYoloModelPath()
         {
             string path1 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models", "yolov8n-seg.onnx");
@@ -998,6 +1016,7 @@ namespace FypKarls.Controllers
             return path1;
         }
 
+        /// <summary>Deserializes Custom RGB Bit-Plane Matrix JSON constraints for video embedding.</summary>
         private static CustomLsbConfig? ParseKarlsConfig(string? configJson)
         {
             if (string.IsNullOrWhiteSpace(configJson)) return null;
@@ -1009,6 +1028,7 @@ namespace FypKarls.Controllers
             catch { return null; }
         }
 
+        /// <summary>Creates a per-frame ROI mask ("ai", "canny"/"grayscale", "manual", or "full").</summary>
         private static RoiMask CreateRoiMask(PixelEngine engine, string roiMode, int rx, int ry, int rw, int rh)
         {
             string mode = (roiMode ?? "full").ToLowerInvariant();
@@ -1055,6 +1075,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Captures a reference PNG frame at a timestamp and creates/reuses a cached VideoSessionId.</summary>
         [HttpPost("extract-reference-frame")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -1154,6 +1175,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Trims [startSec, endSec] via FFmpeg and returns a new cached VideoSessionId with audio intact.</summary>
         [HttpPost("trim-video")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -1268,6 +1290,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Computes single-frame bottleneck and aggregate byte capacity across sampled interval frames.</summary>
         [HttpPost("video-embed-capacity")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CalculateVideoCapacity(
@@ -1363,6 +1386,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Embeds encrypted secret + logo across interval frames into lossless FFV1 AVI while preserving audio.</summary>
         [HttpPost("embed-secret-video")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]
@@ -1732,6 +1756,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Performs early-exit blind keyframe scanning to decrypt secret message, logo, and matrix config.</summary>
         [HttpPost("extract-secret-video")]
         [RequestSizeLimit(2_147_483_648)]
         [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648)]

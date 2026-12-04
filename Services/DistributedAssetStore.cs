@@ -9,6 +9,7 @@ using FypKarls.Video;
 
 namespace FypKarls.Services
 {
+    /// <summary>Tracked forensic video copy stored in memory for distribution auditing and download.</summary>
     public class DistributedAssetRecord
     {
         public string AssetId { get; set; } = string.Empty;
@@ -33,6 +34,7 @@ namespace FypKarls.Services
         public byte[]? FileBytes { get; set; }
     }
 
+    /// <summary>Thread-safe in-memory catalog storing and seeding distributed forensic DRM videos.</summary>
     public class DistributedAssetStore
     {
         private static readonly ConcurrentDictionary<string, DistributedAssetRecord> _assets = new();
@@ -44,6 +46,7 @@ namespace FypKarls.Services
             EnsureSeeded();
         }
 
+        /// <summary>Populates initial demo forensic videos once on first access.</summary>
         public static void EnsureSeeded()
         {
             if (_seeded) return;
@@ -167,6 +170,7 @@ namespace FypKarls.Services
             if (File.Exists(tempMaster)) try { File.Delete(tempMaster); } catch { }
         }
 
+        /// <summary>Registers or overwrites a distributed forensic video record in the store.</summary>
         public static void RegisterAsset(DistributedAssetRecord asset)
         {
             if (string.IsNullOrWhiteSpace(asset.AssetId))
@@ -178,6 +182,7 @@ namespace FypKarls.Services
             _assets[asset.AssetId] = asset;
         }
 
+        /// <summary>Returns distributed asset summaries ordered newest first, optionally filtered by user or role.</summary>
         public static List<DistributedAssetItemDto> GetAssets(string? filterUserId = null, string? filterRole = null)
         {
             EnsureSeeded();
@@ -217,6 +222,7 @@ namespace FypKarls.Services
                 }).ToList();
         }
 
+        /// <summary>Looks up a stored forensic asset record (including file bytes) by its ID.</summary>
         public static DistributedAssetRecord? GetAssetById(string assetId)
         {
             EnsureSeeded();

@@ -10,12 +10,14 @@ using OpenCvSharp;
 
 namespace FypKarls.Steganography
 {
+    /// <summary>Single channel/bit-index pair selected for Custom RGB Matrix embedding.</summary>
     public struct CustomBitSlot
     {
         public ChannelId Channel;
-        public int BitPosition; // 0, 1, 2, 3...
+        public int BitPosition; // 0 (LSB) .. 7 (MSB)
     }
 
+    /// <summary>User-defined RGB bit-plane mask specifying enabled channels and bit indices.</summary>
     public class CustomLsbConfig
     {
         public bool EnableR { get; set; } = true;
@@ -25,6 +27,7 @@ namespace FypKarls.Steganography
         public List<int> BitsG { get; set; } = new List<int> { 0 };
         public List<int> BitsB { get; set; } = new List<int> { 0 };
 
+        /// <summary>Flattens enabled channels and valid bit indices (0..7) into ordered embedding slots.</summary>
         public List<CustomBitSlot> GetSlots()
         {
             var slots = new List<CustomBitSlot>();
@@ -52,9 +55,11 @@ namespace FypKarls.Steganography
             return slots;
         }
 
+        /// <summary>Total active bit slots written per ROI pixel (e.g., 1..9 bpp for bits 0..2).</summary>
         public int SlotsPerPixel => GetSlots().Count;
     }
 
+    /// <summary>Metrics, encoded carrier PNG, and amplified diff heatmap returned by CustomLsbEngine.Embed.</summary>
     public class CustomLsbResult
     {
         public bool Success { get; set; }
@@ -76,6 +81,7 @@ namespace FypKarls.Steganography
         public double RoiCoveragePercent { get; set; } = 100.0;
     }
 
+    /// <summary>Decoded secret text, optional watermark logo, and encryption status from Custom LSB extraction.</summary>
     public class CustomLsbExtractResult
     {
         public bool Success { get; set; }
@@ -147,6 +153,7 @@ namespace FypKarls.Steganography
                 rawPayload = plaintextBytes;
             }
 
+            // Checksum covers unencrypted payload so post-decryption tampering is caught immediately
             ushort crc = RoiBorderMarker.CalculateCrc16(rawPayload);
 
             byte[] package;

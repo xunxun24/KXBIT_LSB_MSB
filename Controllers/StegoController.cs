@@ -12,17 +12,20 @@ using OpenCvSharp;
 
 namespace FypKarls.Controllers
 {
+    /// <summary>REST API controller for KARLS image steganography, ROI segmentation, blind extraction, and Custom LSB Lab.</summary>
     [ApiController]
     [Route("api/stego")]
     public class StegoController : ControllerBase
     {
         private readonly IWebHostEnvironment _env;
 
+        /// <summary>Initializes StegoController with hosting environment for model path resolution.</summary>
         public StegoController(IWebHostEnvironment env)
         {
             _env = env;
         }
 
+        /// <summary>Locates yolov8n-seg.onnx in the build output directory or content root.</summary>
         private string GetYoloModelPath()
         {
             string path1 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Models", "yolov8n-seg.onnx");
@@ -34,6 +37,7 @@ namespace FypKarls.Controllers
             throw new FileNotFoundException("YOLO ONNX model (yolov8n-seg.onnx) was not found in the Models directory.");
         }
 
+        /// <summary>Builds a spatial RoiMask according to mode ("ai", "canny"/"grayscale", "manual", or "full").</summary>
         private RoiMask CreateRoiMask(PixelEngine engine, string roiMode, int rx, int ry, int rw, int rh)
         {
             if (roiMode.Equals("ai", StringComparison.OrdinalIgnoreCase))
@@ -63,6 +67,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Calculates usable payload byte budget and ROI spatial coverage for an uploaded image.</summary>
         [HttpPost("capacity")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CheckCapacity([FromForm] IFormFile file, [FromForm] string roiMode, [FromForm] int roiX, [FromForm] int roiY, [FromForm] int roiWidth, [FromForm] int roiHeight, [FromForm] string? password, [FromForm] string? configJson = null)
@@ -114,6 +119,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Parses custom RGB matrix JSON and clamps bit indices to [0..2] to preserve 0xF8 invariance.</summary>
         private static CustomLsbConfig? ParseKarlsConfig(string? configJson)
         {
             if (string.IsNullOrEmpty(configJson)) return null;
@@ -132,6 +138,7 @@ namespace FypKarls.Controllers
             catch { return null; }
         }
 
+        /// <summary>Runs YOLOv8n-seg ONNX segmentation and returns bounding coordinates + cyan mask overlay.</summary>
         [HttpPost("detect-roi")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult DetectRoi([FromForm] IFormFile file)
@@ -211,6 +218,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Executes the 4-stage 0xF8 Grayscale Canny edge pipeline and returns all intermediate stages.</summary>
         [HttpPost("detect-canny-roi")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult DetectCannyRoi([FromForm] IFormFile file, [FromForm] double? threshold1, [FromForm] double? threshold2)
@@ -316,6 +324,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Encrypts and embeds text/logo payload into lossless PNG/BMP or video with adaptive logo scaling.</summary>
         [HttpPost("embed")]
         [RequestSizeLimit(500_000_000)]
         public IActionResult Embed([FromForm] IFormFile file, [FromForm] string password, [FromForm] string message, [FromForm] string roiMode, [FromForm] int roiX, [FromForm] int roiY, [FromForm] int roiWidth, [FromForm] int roiHeight, [FromForm] string? outputFormat, [FromForm] IFormFile? logoFile, [FromForm] string? configJson = null)
@@ -515,6 +524,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Extracts and authenticates hidden secrets from an image or video (auto-detecting ROI and matrix).</summary>
         [HttpPost("extract")]
         [RequestSizeLimit(500_000_000)]
         public IActionResult Extract([FromForm] IFormFile file, [FromForm] string password, [FromForm] string roiMode, [FromForm] int roiX, [FromForm] int roiY, [FromForm] int roiWidth, [FromForm] int roiHeight, [FromForm] string? configJson = null)
@@ -638,6 +648,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Computes PSNR, MSE, per-channel bit deltas, and 40x+50 heatmaps between cover and stego images.</summary>
         [HttpPost("compare")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult Compare([FromForm] IFormFile originalFile, [FromForm] IFormFile stegoFile, [FromForm] string? roiMode = null)
@@ -994,6 +1005,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Deserializes unrestricted Custom LSB matrix JSON for the Custom LSB Lab.</summary>
         private static CustomLsbConfig ParseCustomLsbConfig(string? configJson)
         {
             if (string.IsNullOrWhiteSpace(configJson))
@@ -1012,6 +1024,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Direct bit-plane embedding endpoint for the interactive Custom LSB Lab.</summary>
         [HttpPost("custom-lsb/embed")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CustomLsbEmbed(
@@ -1077,6 +1090,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Direct bit-plane extraction endpoint for the interactive Custom LSB Lab.</summary>
         [HttpPost("custom-lsb/extract")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CustomLsbExtract(
@@ -1127,6 +1141,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Calculates exact payload byte capacity for arbitrary Custom LSB channel/bit-plane sets.</summary>
         [HttpPost("custom-lsb/capacity")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CustomLsbCapacity(
@@ -1189,6 +1204,7 @@ namespace FypKarls.Controllers
             }
         }
 
+        /// <summary>Extracts 8 binary PNG slices (Bit 0 LSB .. Bit 7 MSB) for the requested RGB channel.</summary>
         [HttpPost("custom-lsb/bit-planes")]
         [RequestSizeLimit(100_000_000)]
         public IActionResult CustomLsbBitPlanes([FromForm] IFormFile file, [FromForm] string? channel = "R")

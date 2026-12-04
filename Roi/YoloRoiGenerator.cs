@@ -24,6 +24,7 @@ namespace FypKarls.Roi
         private bool _disposed;
         private readonly object _inferenceLock = new object();
 
+        /// <summary>Returns a thread-safe shared singleton YoloRoiGenerator to avoid reloading the ONNX model.</summary>
         public static YoloRoiGenerator GetShared(string onnxModelPath)
         {
             lock (_instanceLock)
@@ -38,6 +39,7 @@ namespace FypKarls.Roi
             }
         }
 
+        /// <summary>Loads the YOLOv8n-seg ONNX model onto CPU execution provider.</summary>
         public YoloRoiGenerator(string onnxModelPath)
         {
             if (string.IsNullOrEmpty(onnxModelPath))
@@ -49,9 +51,7 @@ namespace FypKarls.Roi
             });
         }
 
-        /// <summary>
-        /// Generates a binary ROI mask using YOLOv8 instance segmentation, prioritizing human subjects and salient objects.
-        /// </summary>
+        /// <summary>Segments primary person/object silhouettes from upper-5-bit (0xF8) pixels for invariant ROI extraction.</summary>
         public RoiMask GenerateMask(PixelEngine engine, double confidenceThreshold = 0.20)
         {
             if (engine == null) throw new ArgumentNullException(nameof(engine));
@@ -61,6 +61,7 @@ namespace FypKarls.Roi
             int totalPixels = width * height;
             int minPersonPixels = Math.Max(30, (int)(totalPixels * 0.005)); // Filter out tiny distant noise < 0.5%
 
+            // Mask lower 3 LSB bits (& 0xF8) so AI segmentation stays identical before and after embedding
             byte[] rgbaBuffer = engine.GetRawBufferDirect();
             byte[] maskedBuffer = new byte[rgbaBuffer.Length];
             unsafe

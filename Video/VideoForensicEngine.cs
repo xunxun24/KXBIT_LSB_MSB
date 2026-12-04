@@ -13,6 +13,7 @@ using FypKarls.Steganography;
 
 namespace FypKarls.Video
 {
+    /// <summary>Forensic recipient identity, IP/hardware binding, and DRM lease timestamps embedded inside video frames.</summary>
     public class ForensicMetadata
     {
         public string UserId { get; set; } = string.Empty;
@@ -31,6 +32,7 @@ namespace FypKarls.Video
         public string Platform { get; set; } = "KARLS Enterprise Forensic DRM Platform";
         public string Notes { get; set; } = "Confidential Copy - Authorized Distribution Only";
 
+        /// <summary>Checks whether the MYT (UTC+8) DRM lease deadline has elapsed.</summary>
         public bool CheckIfExpired(DateTime? currentTime = null)
         {
             if (string.IsNullOrWhiteSpace(ExpiryTimestamp)) return false;
@@ -43,6 +45,7 @@ namespace FypKarls.Video
             return false;
         }
 
+        /// <summary>Builds a human-readable single-line audit summary for session telemetry.</summary>
         public string GetSessionAuditSummary()
         {
             bool expired = CheckIfExpired();
@@ -50,6 +53,7 @@ namespace FypKarls.Video
             return $"Session: {SessionId} | Client IP: {ClientIp} | Device: {DeviceFingerprint} | Expiry: {ExpiryTimestamp} [{status}]";
         }
 
+        /// <summary>Returns trimmed UserId or legacy CustomerId fallback.</summary>
         public string GetEffectiveUserId()
         {
             if (!string.IsNullOrWhiteSpace(UserId)) return UserId.Trim();
@@ -57,6 +61,7 @@ namespace FypKarls.Video
             return "10001";
         }
 
+        /// <summary>Returns trimmed UserName or legacy CustomerName fallback.</summary>
         public string GetEffectiveUserName()
         {
             if (!string.IsNullOrWhiteSpace(UserName)) return UserName.Trim();
@@ -65,6 +70,7 @@ namespace FypKarls.Video
         }
     }
 
+    /// <summary>Result returned from frame or full-stream forensic watermark extraction.</summary>
     public class VideoForensicResult
     {
         public bool Success { get; set; }
@@ -79,6 +85,7 @@ namespace FypKarls.Video
         public string ErrorMessage { get; set; } = string.Empty;
     }
 
+    /// <summary>Container binding forensic identity metadata with optional tiered employee/manager/admin ciphertexts.</summary>
     public class UnifiedForensicMetadata
     {
         public ForensicMetadata Metadata { get; set; } = new();
@@ -90,6 +97,7 @@ namespace FypKarls.Video
         public string AdminPasswordHash { get; set; } = string.Empty;
     }
 
+    /// <summary>Core lossless FFV1 video forensic watermarking and multi-tier extraction engine.</summary>
     public class VideoForensicEngine
     {
         public const string UnifiedCarrierKey = "KARLS_UNIFIED_CARRIER_V1";
@@ -162,6 +170,7 @@ namespace FypKarls.Video
             };
         }
 
+        /// <summary>Opens an OpenCV VideoWriter trying lossless codecs (FFV1, HuffYUV, raw RGB) first to preserve LSBs.</summary>
         public VideoWriter CreateLosslessVideoWriter(string outputPath, double fps, int width, int height)
         {
             int[] fourccs = new int[]
@@ -191,6 +200,7 @@ namespace FypKarls.Video
             throw new InvalidOperationException("Failed to open output video writer with any supported video codec.");
         }
 
+        /// <summary>Convenience overload embedding legacy customer ID/name forensic metadata.</summary>
         public void GenerateForensicStegoVideo(
             string inputVideoPath,
             string outputVideoPath,
@@ -202,6 +212,7 @@ namespace FypKarls.Video
             GenerateUnifiedForensicStegoVideo(inputVideoPath, outputVideoPath, masterPassword, customerId, customerName, "", "", "", "", "", "", "", "", "", logoBytes);
         }
 
+        /// <summary>Convenience overload embedding user identity metadata without multi-tier secrets.</summary>
         public void GenerateForensicStegoVideo(
             string inputVideoPath,
             string outputVideoPath,
@@ -216,6 +227,7 @@ namespace FypKarls.Video
             GenerateUnifiedForensicStegoVideo(inputVideoPath, outputVideoPath, masterPassword, userId, userName, email, department, role, "", "", "", "", "", "", logoBytes);
         }
 
+        /// <summary>Embeds recipient forensic DRM metadata and optional multi-tier encrypted secrets across keyframes.</summary>
         public void GenerateUnifiedForensicStegoVideo(
             string inputVideoPath,
             string outputVideoPath,
@@ -428,6 +440,7 @@ namespace FypKarls.Video
             };
         }
 
+        /// <summary>Probes Unified DRM, Multi-Tier, and standard blind KARLS extractors on one decoded frame.</summary>
         private VideoForensicResult? TryExtractFromSingleFrame(PixelEngine pe, string password, int totalFrames)
         {
             var fullMask = new RoiMask(pe.Width, pe.Height);
@@ -586,6 +599,7 @@ namespace FypKarls.Video
             return null;
         }
 
+        /// <summary>Computes Base64-encoded SHA-256 digest used for password role matching.</summary>
         private static string HashString(string input)
         {
             if (string.IsNullOrEmpty(input)) return string.Empty;

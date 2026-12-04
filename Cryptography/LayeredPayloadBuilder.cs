@@ -4,10 +4,11 @@ using System.Text;
 
 namespace FypKarls.Cryptography
 {
+    /// <summary>Result of multi-tier RBAC decryption across Employee, Manager, Admin, or Master keys.</summary>
     public class MultiTierResult
     {
         public bool Success { get; set; }
-        public string Tier { get; set; } = "None"; // "Employee", "Manager", "Admin"
+        public string Tier { get; set; } = "None"; // Matched clearance level label
         public string EmployeeData { get; set; } = "";
         public string ManagerData { get; set; } = "";
         public string AdminData { get; set; } = "";
@@ -15,14 +16,12 @@ namespace FypKarls.Cryptography
         public string ErrorMessage { get; set; } = "";
     }
 
-    /// <summary>
-    /// Implements Role-Based Multi-Tier Payload Construction and Extraction for Video/Image Steganography.
-    /// Supports Employee (Tier 1), Manager (Tier 2), and Admin (Tier 3).
-    /// </summary>
+    /// <summary>Constructs and decrypts hierarchical AES-256-GCM/HMAC-SHA256 role-based payloads.</summary>
     public static class LayeredPayloadBuilder
     {
-        public static readonly byte[] MultiTierMagic = Encoding.ASCII.GetBytes("KRLS_TIER"); // 9 bytes
+        public static readonly byte[] MultiTierMagic = Encoding.ASCII.GetBytes("KRLS_TIER"); // 9-byte container signature
 
+        /// <summary>Wraps plaintext inside a PBKDF2 + AES-256-GCM envelope [saltLen|salt|nonce|tag|ciphertext].</summary>
         private static byte[] EncryptEnvelope(byte[] plaintext, string password, string saltContext)
         {
             byte[] salt = KeyDerivation.GenerateSalt(16);
@@ -39,6 +38,7 @@ namespace FypKarls.Cryptography
             return ms.ToArray();
         }
 
+        /// <summary>Unpacks salt, nonce, and GCM tag from an envelope and decrypts/authenticates with password.</summary>
         private static byte[] DecryptEnvelope(byte[] envelope, string password)
         {
             if (envelope == null || envelope.Length < 1 + 16 + 12 + 16)
@@ -67,6 +67,7 @@ namespace FypKarls.Cryptography
             return BuildMultiTier(null, employeePass, employeeText, managerPass, managerText, adminPass, adminText, adminLogoBytes);
         }
 
+        /// <summary>Builds a Version 4 multi-tier binary container signed with HMAC-SHA256.</summary>
         public static byte[] BuildMultiTier(
             string? masterPass,
             string employeePass, string employeeText,

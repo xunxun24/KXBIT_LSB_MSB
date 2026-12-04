@@ -5,21 +5,23 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+// ASP.NET Core 8.0 host entry point for the KARLS Web API and SPA frontend.
 var builder = WebApplication.CreateBuilder(args);
 
-// Configure maximum upload size for high-res videos and datasets (up to 2GB)
+// Allow up to 2 GB multipart uploads for high-resolution images and FFV1/MP4 videos
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Limits.MaxRequestBodySize = 2147483648; // 2GB
+    options.Limits.MaxRequestBodySize = 2147483648;
 });
 
 builder.Services.Configure<FormOptions>(options =>
 {
     options.ValueLengthLimit = int.MaxValue;
-    options.MultipartBodyLengthLimit = 2147483648; // 2GB
+    options.MultipartBodyLengthLimit = 2147483648;
     options.MultipartHeadersLengthLimit = int.MaxValue;
 });
 
+// Register API controllers, legacy services, OpenAPI discovery, and CORS
 builder.Services.AddControllers();
 builder.Services.AddSingleton<FypKarls.Auth.AuthService>();
 builder.Services.AddEndpointsApiExplorer();
@@ -35,14 +37,13 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Serve wwwroot static assets and route unmatched GETs back to the SPA shell
 app.UseCors("AllowAll");
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.UseRouting();
 app.MapControllers();
-
-// Fallback to index.html for single-page app behavior
 app.MapFallbackToFile("index.html");
 
 Console.WriteLine("===============================================================");

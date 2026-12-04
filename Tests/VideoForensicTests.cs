@@ -13,8 +13,11 @@ using OpenCvSharp;
 
 namespace FypKarls.Tests
 {
+    /// <summary>Integration & unit tests for RBAC forensic DRM, FFV1 video steganography, LUT capacity, audio muxing, and blind matrix extraction.</summary>
     public class VideoForensicTests
     {
+        // --- 1. Auth & Multi-Tier RBAC Cryptographic Payloads ---
+
         [Fact]
         public void AuthService_SeededAccounts_LoginSuccessfully()
         {
@@ -205,6 +208,8 @@ namespace FypKarls.Tests
             Assert.Equal(expectedDevice, extractRes.ForensicInfo.DeviceFingerprint);
             Assert.False(extractRes.ForensicInfo.CheckIfExpired(now));
         }
+
+        // --- 2. Lossless FFV1 Video Embedding, Auto-ROI & Strict Matrix Rejection ---
 
         [Fact]
         public void VideoStego_LosslessVideoFile_RoundtripTest()
@@ -547,6 +552,8 @@ namespace FypKarls.Tests
             }
         }
 
+        // --- 3. LUT Capacity Analysis, Selector Consistency & FFmpeg Audio/Trim Pipelines ---
+
         [Fact]
         public void AnalyzeVideoIntervalCapacity_FindsMinimumValidFrame_BasedOnTemporalInterval()
         {
@@ -757,6 +764,8 @@ namespace FypKarls.Tests
                 try { Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        // --- 4. Trimming Fallback & Password-Only Blind Matrix Recovery ---
 
         [Fact]
         public void VideoTrimmer_TrimVideoSegment_TrimsDurationAndPreservesAudioAndFallback()

@@ -1,4 +1,4 @@
-// KARLS Stego PWA Service Worker
+// KARLS Stego PWA Service Worker: caches static shell while keeping API calls live
 const CACHE_NAME = 'karls-pwa-v20261201-no-clsb-v1';
 const ASSETS_TO_CACHE = [
   '/',
@@ -11,15 +11,17 @@ const ASSETS_TO_CACHE = [
   '/icons/apple-touch-icon.png'
 ];
 
+// Pre-cache core app shell assets and activate immediately
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch(() => {});
+      return cache.addAll(ASSETS_TO_CACHE).catch(() => { });
     })
   );
   self.skipWaiting();
 });
 
+// Remove obsolete cache buckets from earlier deployments
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -35,8 +37,9 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Network-first for HTML documents, stale-while-revalidate for static assets
 self.addEventListener('fetch', (event) => {
-  // Let API requests pass through straight to network
+  // Never intercept or cache dynamic /api/ uploads or downloads
   if (event.request.url.includes('/api/')) {
     return;
   }
@@ -65,7 +68,7 @@ self.addEventListener('fetch', (event) => {
           if (networkResponse && networkResponse.status === 200) {
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
           }
-        }).catch(() => {});
+        }).catch(() => { });
         return cachedResponse;
       }
       return fetch(event.request);

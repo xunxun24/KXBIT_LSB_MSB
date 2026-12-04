@@ -313,6 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (embedFileInput.files.length) handleEmbedFile(embedFileInput.files[0]);
     });
 
+    // Loads image/video carrier into Image Studio preview canvas and refreshes ROI + capacity
     function handleEmbedFile(file) {
         state.embedFile = file;
         state.embedIsVideo = file.type.startsWith('video/') || file.name.endsWith('.mp4') || file.name.endsWith('.avi');
@@ -1106,6 +1107,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Queries backend for exact payload byte budget under current ROI + Custom RGB Matrix
     async function requestCapacityCheck() {
         if (!state.embedFile || state.embedIsVideo) return;
 
@@ -5209,6 +5211,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        // Calls backend FFmpeg segment trimmer, updates VideoSessionId, and reloads reference frame
         async function applyVideoTrim(startSec, endSec) {
             if (!videoEmbedState.originalVideoFile && !videoEmbedState.videoFile) return;
             const { startSec: s, endSec: e } = syncTrimInputs(startSec, endSec);
@@ -5412,6 +5415,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await resetToFullOriginalVideo();
         });
 
+        // Initializes Video Studio state, trim range bounds, and reference frame for a new upload
         async function handleVideoFile(file) {
             if (!isVideoFile(file)) {
                 showToast('Please select a valid video file (MP4, AVI, MOV, WebM).', 'error');
@@ -6119,6 +6123,7 @@ document.addEventListener('DOMContentLoaded', () => {
             );
         }
 
+        // Renders instant client-side video capacity estimate, then debounces exact LUT server scan
         function updateVideoCapacityBudget(debounceMsOverride = null) {
             const est = computeVideoBudgetEstimate();
             const {
@@ -6624,6 +6629,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let setVideoExtractFile = () => { };
     let setVideoExtractConfig = () => { };
 
+    // Wires Video Studio extraction dropzone, optional Custom RGB Matrix, and blind auto-decoder
     function initVideoExtractSecretTab() {
         const vextractState = {
             videoFile: null,

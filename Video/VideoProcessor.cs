@@ -7,11 +7,10 @@ using FypKarls.Workflows;
 
 namespace FypKarls.Video
 {
+    /// <summary>Keyframed lossless video steganography encoder embedding once every 30 frames.</summary>
     public class VideoProcessor
     {
-        /// <summary>
-        /// Processes a video file by applying steganography to the first frame.
-        /// </summary>
+        /// <summary>Embeds a secret payload on every 30th frame and writes a lossless AVI video.</summary>
         public void ProcessVideo(
             string inputVideoPath,
             string outputVideoPath,
@@ -31,6 +30,7 @@ namespace FypKarls.Video
             double fps = capture.Get(VideoCaptureProperties.Fps);
             if (fps <= 0) fps = 30.0;
 
+            // Try strictly lossless codecs first (FFV1 / HuffYUV) before generic fallbacks
             int[] fourccs = new int[]
             {
                 VideoWriter.FourCC('F', 'F', 'V', '1'),

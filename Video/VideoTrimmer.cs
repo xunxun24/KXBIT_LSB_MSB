@@ -6,6 +6,7 @@ using OpenCvSharp;
 
 namespace FypKarls.Video
 {
+    /// <summary>Result metadata and file path returned after trimming a carrier video clip.</summary>
     public record VideoTrimResult(
         bool Success,
         string OutputPath,
@@ -17,12 +18,10 @@ namespace FypKarls.Video
         bool UsedFfmpeg,
         string? ErrorMessage = null);
 
-    /// <summary>
-    /// Trims a carrier video to a user-selected [startSec, endSec] time segment before Step 2 (ROI & Embedding).
-    /// Prefers FFmpeg MP4 output for browser preview and audio preservation, with lossless OpenCV AVI fallback.
-    /// </summary>
+    /// <summary>Cuts a carrier video to [startSec, endSec] using FFmpeg H.264/AAC with OpenCV lossless AVI fallback.</summary>
     public static class VideoTrimmer
     {
+        /// <summary>Trims a time window from sourceVideoPath and probes the resulting stream geometry.</summary>
         public static VideoTrimResult TrimVideoSegment(
             string sourceVideoPath,
             string outputMp4Path,
@@ -159,6 +158,7 @@ namespace FypKarls.Video
             }
         }
 
+        /// <summary>Probes output video stream dimensions, FPS, frame count, and duration via OpenCV.</summary>
         private static VideoTrimResult InspectResultVideo(string path, bool usedFfmpeg, int fallbackW, int fallbackH, double fallbackFps)
         {
             using var outCap = new VideoCapture(path);
