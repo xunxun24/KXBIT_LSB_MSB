@@ -1538,7 +1538,7 @@ namespace FypKarls.Controllers
                     if (logoFile != null && logoFile.Length > 0)
                     {
                         int msgBytesLen = Encoding.UTF8.GetByteCount(message);
-                        int overhead = 250;
+                        int overhead = FypKarls.Steganography.PayloadBuilder.FixedOverhead + 8; // 94 B exact dual-payload container overhead
                         int maxLogoBudget = Math.Max(200, singleFrameCap - msgBytesLen - overhead);
 
                         using var msLogo = new MemoryStream();

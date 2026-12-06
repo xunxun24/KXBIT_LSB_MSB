@@ -365,7 +365,7 @@ namespace FypKarls.Controllers
                     byte[] pwdKey = Cryptography.KeyDerivation.DeriveKey(password, Encoding.UTF8.GetBytes("KARLS_EMBEDDING_KEY_SALT"));
                     int availableCap = CapacityCalculator.CalculateCapacityBytes(engine, coreMaskLogo, pwdKey, customConfig);
                     int msgBytesLen = Encoding.UTF8.GetByteCount(message);
-                    int overhead = 250; // Magic, Salt, Nonce, Tag, HMAC, Length headers
+                    int overhead = FypKarls.Steganography.PayloadBuilder.FixedOverhead + 8; // 94 B: Magic(5)+Ver(1)+Salt(16)+Nonce(12)+Tag(16)+OuterLen(4)+InnerLens(8)+HMAC(32)
                     int maxLogoBudget = Math.Max(200, availableCap - msgBytesLen - overhead);
 
                     using var msLogo = new MemoryStream();

@@ -297,8 +297,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    let pwdCapacityTimer = null;
     embedPasswordInput?.addEventListener('input', () => {
         updateCapacityBudget();
+        clearTimeout(pwdCapacityTimer);
+        pwdCapacityTimer = setTimeout(() => requestCapacityCheck(), 350);
     });
 
     embedDropzone.addEventListener('click', () => embedFileInput.click());
