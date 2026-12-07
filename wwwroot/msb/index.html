@@ -152,9 +152,6 @@
           <button class="nav-tab" data-tab="mkv-explorer-tab" id="tab-btn-mkv-explorer">
             <i class="fa-solid fa-file-code"></i> MKV Binary Explorer
           </button>
-          <button class="nav-tab" data-tab="video-explorer-tab" id="tab-btn-video-explorer">
-            <i class="fa-solid fa-magnifying-glass-chart"></i> Video Frame Explorer
-          </button>
         </nav>
 
         <!-- Theme Toggle Button (Light / Dark Mode) -->
@@ -1847,7 +1844,7 @@
                 class="file-input">
               <i class="fa-solid fa-cloud-arrow-up drop-icon" id="video-enc-drop-icon"></i>
               <p class="drop-text" id="video-enc-drop-text">Drag &amp; drop a short video here or <span>Browse</span></p>
-              <p class="drop-subtext">MP4 &amp; WebM • Up to <b>10s</b> • Normalized to max <b>480p @ 15 FPS</b> (max 150 frames) • Outputs lossless <b>encrypted_video.kxv</b></p>
+              <p class="drop-subtext">MP4 &amp; WebM • Up to <b>10s</b> • Choose <b>480p / 720p / 1080p</b> &amp; <b>15 / 24 / 30 FPS</b> after upload • Outputs lossless <b>encrypted_video.mkv</b></p>
               <div style="margin-top: 12px;">
                 <span class="btn btn-outline btn-sm" style="background: var(--bg-card); box-shadow: var(--shadow-sm);">
                   <i class="fa-solid fa-folder-open"></i> Choose Short Video
@@ -1881,7 +1878,7 @@
             <!-- Normalization & Audio Preservation Notice -->
             <div class="video-info-notice margin-top" id="video-enc-norm-notice" style="display: none;">
               <i class="fa-solid fa-circle-info"></i>
-              <span id="video-enc-norm-notice-text">Normalized 15 FPS frames are the exact reference for lossless restoration.</span>
+              <span id="video-enc-norm-notice-text">Prepared frames at your selected Resolution &amp; FPS are the exact reference for lossless restoration.</span>
             </div>
             <div class="video-audio-notice margin-top" id="video-enc-audio-notice" style="display: none;">
               <i class="fa-solid fa-volume-high"></i>
@@ -2331,7 +2328,7 @@
                   <div class="no-image-placeholder" id="ph-video-enc-orig">
                     <i class="fa-solid fa-video"></i>
                     <p>No video loaded yet</p>
-                    <span class="sub-hint">Upload an MP4 or WebM video (up to 10s, normalized to max 480p @ 15 FPS)</span>
+                    <span class="sub-hint">Upload an MP4 or WebM video (up to 10s, then choose Resolution &amp; FPS)</span>
                   </div>
                 </div>
 
@@ -2423,9 +2420,6 @@
                 </button>
                 <button id="btn-goto-mkv-explorer" class="btn btn-outline btn-sm" style="display: none;">
                   <i class="fa-solid fa-file-code"></i> Inspect in MKV Binary Explorer
-                </button>
-                <button id="btn-goto-video-explorer" class="btn btn-outline btn-sm" style="display: none;">
-                  <i class="fa-solid fa-magnifying-glass-chart"></i> Inspect in Video Frame Explorer
                 </button>
               </div>
               <details class="secondary-export-details">
@@ -2618,9 +2612,6 @@
               <div class="fidelity-text">
                 <h4 id="video-dec-fidelity-title">Video Restored &amp; Authenticated</h4>
                 <p id="video-dec-fidelity-desc">Keyed authentication verified and all frames restored using exact stored masks and stage configuration.</p>
-                <button type="button" class="btn btn-xs btn-outline" id="btn-video-dec-open-explorer" style="margin-top: 6px;">
-                  <i class="fa-solid fa-magnifying-glass-chart"></i> Inspect Frames in Video Frame Explorer
-                </button>
               </div>
             </div>
 
@@ -2788,91 +2779,6 @@
                   <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-shield-halved"></i> Structured KXBIT Metadata Attachment (<code>kxbit_metadata.bin</code>)</h3>
                   <div id="mkvexp-kxbit-meta" style="font-size:12px;line-height:1.6;"></div>
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ================= TAB 6: READ-ONLY VIDEO FRAME EXPLORER ================= -->
-      <section id="video-explorer-tab" class="tab-pane">
-        <div class="panel glass">
-          <div class="pex-top-header">
-            <div>
-              <h2 class="panel-title">
-                <i class="fa-solid fa-magnifying-glass-chart"></i> Video Frame Explorer
-                <span class="badge-fyp" style="margin-left: 8px; font-size: 11px;">Read-Only Inspection Tool</span>
-              </h2>
-              <p class="section-intro">
-                Inspect any <code>.kxv</code> encrypted video container or active session video frame-by-frame: view Original, Encrypted, or Restored frames, toggle ROI masks, inspect pixel RGB / 8-bit Binary / Hex values, and audit container metadata &amp; integrity status.
-              </p>
-            </div>
-            <div class="pex-quick-actions">
-              <label class="btn btn-primary btn-sm" for="vexp-file-input" style="cursor: pointer; margin: 0;">
-                <i class="fa-solid fa-upload"></i> Upload .kxv Container
-              </label>
-              <input type="file" id="vexp-file-input" accept=".kxv,application/octet-stream" style="display: none;">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-vexp-load-session">
-                <i class="fa-solid fa-bolt"></i> Load Active Session Video
-              </button>
-            </div>
-          </div>
-
-          <div class="dec-error-banner" id="vexp-error-banner" style="display: none;">
-            <i class="fa-solid fa-triangle-exclamation"></i>
-            <div class="dec-error-content"><strong>Inspector Notice</strong><p id="vexp-error-text"></p></div>
-          </div>
-
-          <div id="vexp-workspace" style="display: none;">
-            <div class="grid-2col" style="margin-top: 14px;">
-              <!-- Left: Frame Canvas & Pixel Click Inspector -->
-              <div class="video-card">
-                <div class="video-card-header">
-                  <span class="video-tag orig" id="vexp-frame-title">Frame 1 / 1 (0.00s)</span>
-                  <div class="video-header-tools">
-                    <select id="vexp-view-mode" class="form-select" style="padding: 3px 8px; font-size: 12px; width: auto;">
-                      <option value="encrypted">Encrypted Frame</option>
-                      <option value="original">Original Frame</option>
-                      <option value="restored">Restored Frame</option>
-                    </select>
-                    <label class="checkbox-inline" style="font-size: 12px;">
-                      <input type="checkbox" id="chk-vexp-mask" checked>
-                      <span>ROI Mask</span>
-                    </label>
-                  </div>
-                </div>
-                <div class="video-display-area video-display-large">
-                  <canvas id="canvas-vexp-frame" class="video-element" style="cursor: crosshair;"></canvas>
-                </div>
-                <div class="video-scrubber-box">
-                  <div class="scrubber-controls-row">
-                    <button type="button" class="btn btn-xs btn-outline" id="btn-vexp-prev"><i class="fa-solid fa-backward-step"></i> Prev</button>
-                    <button type="button" class="btn btn-xs btn-outline" id="btn-vexp-next">Next <i class="fa-solid fa-forward-step"></i></button>
-                    <span id="vexp-scrubber-info" style="font-size: 12px; margin-left: auto;">Frame 1 / 1</span>
-                  </div>
-                  <input type="range" id="vexp-frame-slider" min="0" max="0" value="0" class="slider">
-                </div>
-
-                <!-- Interactive Pixel Inspector -->
-                <div class="vexp-pixel-inspector margin-top" id="vexp-pixel-box">
-                  <div class="vexp-pixel-header">
-                    <span><i class="fa-solid fa-crosshairs"></i> <b>Pixel Inspector</b> (click any pixel on the frame)</span>
-                    <span class="vexp-swatch" id="vexp-pixel-swatch"></span>
-                  </div>
-                  <div class="vexp-pixel-grid" id="vexp-pixel-details">
-                    Click on the frame above to inspect pixel coordinates, RGB decimal, 8-bit binary, hex, and ROI mask status.
-                  </div>
-                </div>
-              </div>
-
-              <!-- Right: Container Metadata, Stage Config & Storage Breakdown -->
-              <div class="video-card" style="padding: 16px;">
-                <h3 style="margin-bottom: 10px;"><i class="fa-solid fa-microchip"></i> Container Metadata &amp; Integrity Summary</h3>
-                <div class="video-meta-grid" id="vexp-meta-grid"></div>
-                <h3 style="margin: 14px 0 8px;"><i class="fa-solid fa-sliders"></i> Recorded Stage Configuration</h3>
-                <div class="vexp-stage-summary" id="vexp-stage-summary"></div>
-                <h3 style="margin: 14px 0 8px;"><i class="fa-solid fa-hard-drive"></i> Frame &amp; Mask Storage Sizes</h3>
-                <div class="video-meta-grid" id="vexp-storage-grid"></div>
               </div>
             </div>
           </div>
