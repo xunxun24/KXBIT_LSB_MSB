@@ -86,13 +86,14 @@
     }
 
     .unified-header {
+      height: var(--shell-height);
       min-height: var(--shell-height);
       background: var(--bg-header);
       border-bottom: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 18px;
+      padding: 0 18px;
       gap: 14px;
       z-index: 100;
       box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
@@ -296,6 +297,7 @@
     /* Mobile Handphone Layout: Compact brand row + full-width 50/50 thumb-friendly LSB/MSB switcher */
     @media (max-width: 680px) {
       .unified-header {
+        height: auto;
         flex-wrap: wrap;
         padding: 8px 10px 9px;
         gap: 8px;
