@@ -1,5 +1,5 @@
 // KARLS Stego PWA Service Worker: caches static shell while keeping API calls live
-const CACHE_NAME = 'kxbit-unified-v20261207-v4';
+const CACHE_NAME = 'kxbit-unified-v20261207-v5';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -46,10 +46,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML pages so user always sees latest UI changes
+  // Network-first (no HTTP cache) for HTML pages so user always sees latest UI changes
   if (event.request.mode === 'navigate' || event.request.url.endsWith('/') || event.request.url.includes('.html')) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-store' })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();
