@@ -86,14 +86,13 @@
     }
 
     .unified-header {
-      height: var(--shell-height);
       min-height: var(--shell-height);
       background: var(--bg-header);
       border-bottom: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 18px;
+      padding: 8px 18px;
       gap: 14px;
       z-index: 100;
       box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14);
@@ -297,7 +296,6 @@
     /* Mobile Handphone Layout: Compact brand row + full-width 50/50 thumb-friendly LSB/MSB switcher */
     @media (max-width: 680px) {
       .unified-header {
-        height: auto;
         flex-wrap: wrap;
         padding: 8px 10px 9px;
         gap: 8px;
@@ -422,9 +420,9 @@
 
     <main class="workspace-stage">
       <iframe id="frame-lsb" class="module-frame active" title="LSB Steganography Workspace"
-        data-src="/lsb.html?embedded=1&amp;v=20261207_3" allow="clipboard-read; clipboard-write"></iframe>
+        data-src="/lsb.html?embedded=1" allow="clipboard-read; clipboard-write"></iframe>
       <iframe id="frame-msb" class="module-frame" title="MSB Reversible Scrambling Workspace"
-        data-src="/msb/index.html?embedded=1&amp;v=20261207_3" allow="clipboard-read; clipboard-write"></iframe>
+        data-src="/msb/index.html?embedded=1" allow="clipboard-read; clipboard-write"></iframe>
     </main>
   </div>
 

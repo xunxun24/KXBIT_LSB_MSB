@@ -46,10 +46,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first (no HTTP cache) for HTML pages so user always sees latest UI changes
+  // Network-first for HTML pages so user always sees latest UI changes
   if (event.request.mode === 'navigate' || event.request.url.endsWith('/') || event.request.url.includes('.html')) {
     event.respondWith(
-      fetch(event.request, { cache: 'no-store' })
+      fetch(event.request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();

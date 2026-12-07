@@ -2626,7 +2626,7 @@
           <div class="pex-top-header">
             <div>
               <h2 class="panel-title">
-                <i class="fa-solid fa-file-code"></i> MKV Binary Explorer (Matroska EBML &amp; FFV1 Inspector)
+                <i class="fa-solid fa-file-code"></i> MKV Binary Explorer — Matroska EBML &amp; FFV1 Inspector
                 <span class="badge-fyp" style="margin-left: 8px; font-size: 11px;">Read-Only Analysis Tool</span>
               </h2>
               <p class="section-intro">
@@ -2635,37 +2635,78 @@
             </div>
             <div class="pex-quick-actions">
               <label class="btn btn-primary btn-sm" for="mkvexp-file-input" style="cursor: pointer; margin: 0;">
-                <i class="fa-solid fa-upload"></i> Upload .mkv File
+                <i class="fa-solid fa-upload"></i> Upload MKV to Inspect
               </label>
               <input type="file" id="mkvexp-file-input" accept=".mkv,video/x-matroska" style="display: none;">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-mkvexp-load-active">
-                <i class="fa-solid fa-bolt"></i> Load Active Encrypted MKV
-              </button>
             </div>
           </div>
 
-          <div class="dec-error-banner" id="mkvexp-error-banner" style="display: none;">
+          <!-- Upload Drop Zone for Existing MKV Files (Matching PNG Binary Explorer) -->
+          <div class="drop-zone margin-top" id="mkvexp-drop-zone" style="padding: 18px; cursor: pointer;">
+            <i class="fa-solid fa-file-video drop-icon" style="font-size: 26px;"></i>
+            <p class="drop-text" id="mkvexp-drop-text">Drag &amp; drop any <b>.mkv</b> file here to inspect, or <span>Browse</span></p>
+            <p class="drop-subtext">Supports Standard Matroska (<code>.mkv</code>) and KXBIT Lossless FFV1 Encrypted Videos (<code>kxbit_metadata.bin</code>) • Strictly Read-Only</p>
+          </div>
+
+          <div class="dec-error-banner margin-top" id="mkvexp-error-banner" style="display: none;">
             <i class="fa-solid fa-triangle-exclamation"></i>
             <div class="dec-error-content"><strong>MKV Explorer Notice</strong><p id="mkvexp-error-text"></p></div>
           </div>
 
-          <div id="mkvexp-workspace" style="display: none; margin-top: 14px;">
-            <!-- Container & Codec Summary -->
-            <div class="video-meta-grid" id="mkvexp-summary-grid"></div>
-
-            <!-- File Space Utilization -->
-            <div class="video-card margin-top" style="padding: 14px;">
-              <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-chart-pie"></i> File Space Utilization</h3>
-              <div id="mkvexp-space-bar" style="display:flex;height:18px;border-radius:8px;overflow:hidden;background:var(--bg-subtle);margin-bottom:10px;"></div>
-              <div class="video-meta-grid" id="mkvexp-space-grid"></div>
+          <!-- Uploaded MKV Summary Bar (Matching PNG Binary Explorer) -->
+          <div class="pex-file-summary-bar margin-top" id="mkvexp-summary-bar">
+            <div class="pex-summary-item">
+              <span class="pex-sum-label">Inspected MKV File</span>
+              <span class="pex-sum-val" id="mkvexp-sum-filename">No MKV uploaded yet</span>
             </div>
+            <div class="pex-summary-item">
+              <span class="pex-sum-label">Total MKV Size</span>
+              <span class="pex-sum-val" id="mkvexp-sum-filesize">0 B</span>
+            </div>
+            <div class="pex-summary-item">
+              <span class="pex-sum-label">Video Codec &amp; Resolution</span>
+              <span class="pex-sum-val" id="mkvexp-sum-codec">—</span>
+            </div>
+            <div class="pex-summary-item">
+              <span class="pex-sum-label">KXBIT Metadata Status</span>
+              <span class="pex-sum-val" id="mkvexp-sum-meta">—</span>
+            </div>
+            <div class="pex-summary-item">
+              <span class="pex-sum-label">Inspection Mode</span>
+              <span class="pex-sum-val" style="color: var(--primary-blue);"><i class="fa-solid fa-lock"></i> Read-Only Analysis</span>
+            </div>
+          </div>
 
-            <div class="grid-2col margin-top">
-              <!-- Left: EBML Element Structure Table -->
-              <div class="video-card" style="padding: 14px;">
-                <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-sitemap"></i> Matroska EBML Element Tree (Click any element to inspect Hex &amp; Binary)</h3>
-                <div style="max-height: 400px; overflow-y: auto;">
-                  <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <!-- Read-Only MKV Inspection Sub-Tabs (Matching PNG Binary Explorer) -->
+          <div class="pex-subtabs margin-top" role="tablist">
+            <button type="button" class="pex-subtab active" data-mkv-tab="mkv-panel-structure">
+              <i class="fa-solid fa-sitemap"></i> 1. EBML Structure &amp; Space
+            </button>
+            <button type="button" class="pex-subtab" data-mkv-tab="mkv-panel-hex">
+              <i class="fa-solid fa-terminal"></i> 2. Hex &amp; Binary Inspector
+            </button>
+            <button type="button" class="pex-subtab" data-mkv-tab="mkv-panel-metadata">
+              <i class="fa-solid fa-shield-halved"></i> 3. KXBIT Metadata &amp; Summary
+            </button>
+          </div>
+
+          <div id="mkvexp-workspace" class="margin-top">
+            <!-- MKV SUB-TAB 1: EBML STRUCTURE & SPACE -->
+            <div class="mkv-subpanel" id="mkv-panel-structure">
+              <div class="pex-card">
+                <h3><i class="fa-solid fa-chart-pie"></i> File Space Utilization</h3>
+                <p class="pex-card-sub">Breakdown of encrypted FFV1 video payload, preserved audio, KXBIT metadata, compressed ROI masks, and EBML container overhead.</p>
+                <div id="mkvexp-space-bar" style="display:flex;height:18px;border-radius:8px;overflow:hidden;background:var(--bg-subtle);margin:10px 0;"></div>
+                <div class="video-meta-grid" id="mkvexp-space-grid">
+                  <div class="vmeta-cell"><span class="vmeta-lbl">Status</span><span class="vmeta-val">Upload an .mkv file above to analyze space utilization</span></div>
+                </div>
+              </div>
+
+              <div class="pex-card margin-top">
+                <h3><i class="fa-solid fa-sitemap"></i> Matroska EBML Element Tree</h3>
+                <p class="pex-card-sub">Click any EBML element row to inspect its raw Hex &amp; Binary bytes in the Hex &amp; Binary Inspector.</p>
+                <div class="pex-table-wrap" style="max-height: 420px; overflow-y: auto; margin-top: 10px;">
+                  <table class="pex-table" style="width:100%;border-collapse:collapse;font-size:12px;">
                     <thead>
                       <tr style="text-align:left;border-bottom:1px solid var(--border-light);">
                         <th style="padding:6px;">Element</th>
@@ -2675,23 +2716,39 @@
                         <th style="padding:6px;">Details</th>
                       </tr>
                     </thead>
-                    <tbody id="mkvexp-elements-tbody"></tbody>
+                    <tbody id="mkvexp-elements-tbody">
+                      <tr><td colspan="5" style="padding:14px;color:var(--text-muted);text-align:center;">Upload an .mkv file above to inspect its EBML structure.</td></tr>
+                    </tbody>
                   </table>
                 </div>
               </div>
+            </div>
 
-              <!-- Right: Hex/Binary Inspector & Structured KXBIT Metadata Viewer -->
-              <div style="display:flex;flex-direction:column;gap:14px;">
-                <div class="video-card" style="padding: 14px;">
-                  <h3 style="margin-bottom: 6px;"><i class="fa-solid fa-terminal"></i> Selected Element Hex &amp; Binary Bytes</h3>
-                  <div id="mkvexp-selected-info" style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Click an EBML element on the left to inspect its raw bytes.</div>
-                  <pre id="mkvexp-hex-view" style="font-family:'JetBrains Mono',monospace;font-size:11px;background:var(--bg-subtle);padding:10px;border-radius:6px;overflow-x:auto;max-height:170px;margin:0 0 8px 0;"></pre>
-                  <pre id="mkvexp-bin-view" style="font-family:'JetBrains Mono',monospace;font-size:10.5px;background:var(--bg-subtle);padding:8px;border-radius:6px;overflow-x:auto;max-height:90px;margin:0;white-space:pre-wrap;word-break:break-all;"></pre>
+            <!-- MKV SUB-TAB 2: HEX & BINARY INSPECTOR -->
+            <div class="mkv-subpanel" id="mkv-panel-hex" style="display: none;">
+              <div class="pex-card">
+                <h3><i class="fa-solid fa-terminal"></i> Selected Element Hex &amp; Binary Bytes</h3>
+                <div id="mkvexp-selected-info" class="pex-card-sub" style="margin-bottom:8px;">Upload an .mkv file and click any EBML element in Tab 1 to inspect its raw bytes.</div>
+                <pre id="mkvexp-hex-view" style="font-family:'JetBrains Mono',monospace;font-size:11.5px;background:var(--bg-subtle);padding:12px;border-radius:8px;overflow-x:auto;max-height:240px;margin:0 0 10px 0;"></pre>
+                <pre id="mkvexp-bin-view" style="font-family:'JetBrains Mono',monospace;font-size:11px;background:var(--bg-subtle);padding:10px;border-radius:8px;overflow-x:auto;max-height:150px;margin:0;white-space:pre-wrap;word-break:break-all;"></pre>
+              </div>
+            </div>
+
+            <!-- MKV SUB-TAB 3: KXBIT METADATA & CONTAINER SUMMARY -->
+            <div class="mkv-subpanel" id="mkv-panel-metadata" style="display: none;">
+              <div class="grid-2col">
+                <div class="pex-card">
+                  <h3><i class="fa-solid fa-microchip"></i> Container &amp; Codec Summary</h3>
+                  <div class="video-meta-grid margin-top" id="mkvexp-summary-grid">
+                    <div class="vmeta-cell"><span class="vmeta-lbl">Status</span><span class="vmeta-val">No MKV file loaded</span></div>
+                  </div>
                 </div>
 
-                <div class="video-card" style="padding: 14px;">
-                  <h3 style="margin-bottom: 8px;"><i class="fa-solid fa-shield-halved"></i> Structured KXBIT Metadata Attachment (<code>kxbit_metadata.bin</code>)</h3>
-                  <div id="mkvexp-kxbit-meta" style="font-size:12px;line-height:1.6;"></div>
+                <div class="pex-card">
+                  <h3><i class="fa-solid fa-shield-halved"></i> Structured KXBIT Metadata Attachment (<code>kxbit_metadata.bin</code>)</h3>
+                  <div id="mkvexp-kxbit-meta" class="margin-top" style="font-size:12.5px;line-height:1.7;color:var(--text-muted);">
+                    Upload an .mkv file above to decode its <code>kxbit_metadata.bin</code> attachment.
+                  </div>
                 </div>
               </div>
             </div>
@@ -2721,22 +2778,6 @@
                 <i class="fa-solid fa-upload"></i> Upload PNG to Inspect
               </label>
               <input type="file" id="ro-pex-file-input" accept="image/png,.png" style="display: none;">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-ro-pex-load-active"
-                title="Inspect the encrypted PNG generated on the Encryption page">
-                <i class="fa-solid fa-bolt"></i> Load Active Encrypted PNG
-              </button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-ro-pex-sample-msbx"
-                title="Load sample KXBIT encrypted PNG (msBX Schema v2)">
-                <i class="fa-solid fa-shield-halved"></i> Sample <code>msBX</code> PNG
-              </button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-ro-pex-sample-legacy"
-                title="Load sample legacy encrypted PNG (msBx Schema v1)">
-                <i class="fa-solid fa-clock-rotate-left"></i> Sample Legacy <code>msBx</code>
-              </button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-ro-pex-sample-plain"
-                title="Load sample ordinary unencrypted PNG without KXBIT metadata">
-                <i class="fa-regular fa-image"></i> Sample Ordinary PNG
-              </button>
             </div>
           </div>
 
@@ -2753,7 +2794,7 @@
           <div class="pex-file-summary-bar margin-top" id="ro-pex-summary-bar">
             <div class="pex-summary-item">
               <span class="pex-sum-label">Inspected PNG File</span>
-              <span class="pex-sum-val" id="ro-pex-sum-filename">sample_encrypted_photo.png</span>
+              <span class="pex-sum-val" id="ro-pex-sum-filename">No PNG uploaded yet</span>
             </div>
             <div class="pex-summary-item">
               <span class="pex-sum-label">Total PNG Size</span>
@@ -2765,7 +2806,7 @@
             </div>
             <div class="pex-summary-item">
               <span class="pex-sum-label">KXBIT Metadata Status</span>
-              <span class="pex-sum-val" id="ro-pex-sum-chunk">msBX (Schema v2)</span>
+              <span class="pex-sum-val" id="ro-pex-sum-chunk">—</span>
             </div>
             <div class="pex-summary-item">
               <span class="pex-sum-label">Inspection Mode</span>
@@ -2989,9 +3030,9 @@
   <script src="mvc/models/MkvEbmlModel.js?v=20261201_2"></script>
   <script src="mvc/models/MkvFfv1Model.js?v=20261201_2"></script>
   <!-- MVC Frontend Controllers (Image, Video, MKV Binary Explorer) -->
-  <script src="mvc/controllers/frontend/ImageController.js?v=20261201_5"></script>
-  <script src="mvc/controllers/frontend/VideoController.js?v=20261201_4"></script>
-  <script src="mvc/controllers/frontend/MkvExplorerController.js?v=20261201_4"></script>
+  <script src="mvc/controllers/frontend/ImageController.js?v=20261207_pwd4"></script>
+  <script src="mvc/controllers/frontend/VideoController.js?v=20261207_pwd3"></script>
+  <script src="mvc/controllers/frontend/MkvExplorerController.js?v=20261207_ui2"></script>
 </body>
 
 </html>

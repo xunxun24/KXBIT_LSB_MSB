@@ -16,7 +16,12 @@
   function initMkvExplorer() {
     const $ = id => document.getElementById(id);
     const fileInput = $('mkvexp-file-input');
-    const btnLoadActive = $('btn-mkvexp-load-active');
+    const dropZone = $('mkvexp-drop-zone');
+    const dropText = $('mkvexp-drop-text');
+    const sumFilename = $('mkvexp-sum-filename');
+    const sumFilesize = $('mkvexp-sum-filesize');
+    const sumCodec = $('mkvexp-sum-codec');
+    const sumMeta = $('mkvexp-sum-meta');
     const errBanner = $('mkvexp-error-banner');
     const errText = $('mkvexp-error-text');
     const workspace = $('mkvexp-workspace');
@@ -30,6 +35,17 @@
     const kxbitMetaEl = $('mkvexp-kxbit-meta');
 
     if (!workspace) return;
+
+    // Sub-tab switcher matching PNG Binary Explorer
+    const mkvTabBtns = document.querySelectorAll('[data-mkv-tab]');
+    const mkvPanels = document.querySelectorAll('.mkv-subpanel');
+    function switchMkvSubtab(targetId) {
+      mkvTabBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-mkv-tab') === targetId));
+      mkvPanels.forEach(p => { p.style.display = p.id === targetId ? 'block' : 'none'; });
+    }
+    mkvTabBtns.forEach(btn => {
+      btn.addEventListener('click', () => switchMkvSubtab(btn.getAttribute('data-mkv-tab')));
+    });
 
     function showErr(msg) {
       if (!errBanner || !errText) return;
@@ -58,6 +74,12 @@
         const at = parsed.audioTrack;
         const kxTag = parsed.tags.find(t => t.name === 'KXBIT_FORMAT');
         const tsPreview = parsed.frameTimestampsMs.slice(0, 8).map(t => `${t}ms`).join(', ') + (parsed.frameTimestampsMs.length > 8 ? ` … (${parsed.frameTimestampsMs.length} total)` : '');
+
+        if (sumFilename) sumFilename.textContent = fileName;
+        if (sumFilesize) sumFilesize.textContent = fmtBytes(parsed.totalBytes);
+        if (sumCodec) sumCodec.textContent = vt ? `${vt.codecId} (${vt.width}×${vt.height})` : 'None';
+        if (sumMeta) sumMeta.textContent = decodedMeta ? `kxbit_metadata.bin (v${decodedMeta.configObj.schemaVersion})` : (parsed.kxbitAttachment ? 'kxbit_metadata.bin found' : 'Standard MKV (no KXBIT meta)');
+        if (dropText) dropText.innerHTML = `✅ Loaded: <b>${fileName}</b> (${fmtBytes(parsed.totalBytes)}) — Drop another <b>.mkv</b> or <span>Browse</span>`;
 
         if (summaryGrid) {
           summaryGrid.innerHTML = [
@@ -118,7 +140,10 @@
               <td style="padding:5px 6px;">${fmtBytes(el.totalSize)}</td>
               <td style="padding:5px 6px;color:var(--text-muted);">${detail}</td>
             `;
-            tr.addEventListener('click', () => showHexFor(el));
+            tr.addEventListener('click', () => {
+              showHexFor(el);
+              switchMkvSubtab('mkv-panel-hex');
+            });
             tbody.appendChild(tr);
             if (idx === 0) showHexFor(el);
           });
@@ -160,14 +185,16 @@
         setTimeout(() => { fileInput.value = ''; }, 300);
       });
     }
-    if (btnLoadActive) {
-      btnLoadActive.addEventListener('click', () => {
-        const s = window.KXBIT_VideoSession;
-        if (!s || !s.mkvBytes) {
-          showErr('No active encrypted MKV in this session yet. Encrypt a video first or upload an .mkv file above.');
-          return;
-        }
-        inspectBytes(s.mkvBytes, s.fileName || 'KXBIT_Encrypted.mkv');
+    if (dropZone && fileInput) {
+      dropZone.addEventListener('click', () => fileInput.click());
+      dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-active'); });
+      dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
+      dropZone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-active');
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (!f) return;
+        await inspectBytes(new Uint8Array(await f.arrayBuffer()), f.name);
       });
     }
   }

@@ -27,6 +27,55 @@
   };
   window.KXBIT_VideoSession = VideoSession;
 
+  function validateStrongTextPassword(pwd) {
+    const val = typeof pwd === 'string' ? pwd : '';
+    const missing = [];
+    if (val.length < 8) missing.push('8+ chars');
+    if (!/[A-Z]/.test(val)) missing.push('uppercase');
+    if (!/[a-z]/.test(val)) missing.push('lowercase');
+    if (!/[0-9]/.test(val)) missing.push('number');
+    if (!/[^A-Za-z0-9]/.test(val)) missing.push('special char');
+    if (missing.length === 0) return { valid: true, missing: [], message: '' };
+    return {
+      valid: false,
+      missing,
+      message: `Password is not strong enough — please change it (min 8 chars: uppercase, lowercase, number & special char). Missing: ${missing.join(', ')}.`
+    };
+  }
+
+  function setInlinePasswordError(inputEl, msg) {
+    if (!inputEl) return;
+    const anchor = inputEl.closest('.input-with-icon, .input-wrapper, .password-wrapper, .pwd-input-wrap') || inputEl;
+    let hint = anchor.parentElement ? anchor.parentElement.querySelector('.pwd-inline-warning') : null;
+    if (!msg) {
+      inputEl.classList.remove('input-invalid');
+      if (hint) hint.style.display = 'none';
+      return;
+    }
+    if (!hint && anchor.parentElement) {
+      hint = document.createElement('div');
+      hint.className = 'pwd-inline-warning';
+      hint.style.cssText = 'width:100%; box-sizing:border-box; margin-top:8px; padding:8px 11px; border-radius:8px; font-size:12.5px; line-height:1.45; color:#dc2626; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.32); display:flex; align-items:flex-start; gap:7px;';
+      anchor.insertAdjacentElement('afterend', hint);
+    }
+    if (hint) {
+      hint.innerHTML = `<i class="fa-solid fa-circle-exclamation" style="margin-top:2px; flex-shrink:0;"></i><span>${msg}</span>`;
+      hint.style.display = 'flex';
+    }
+    inputEl.classList.add('input-invalid');
+    if (!inputEl._kxbitPwdHintBound) {
+      inputEl._kxbitPwdHintBound = true;
+      inputEl.addEventListener('input', () => {
+        const res = validateStrongTextPassword(inputEl.value);
+        if (!inputEl.value.trim() || res.valid) {
+          setInlinePasswordError(inputEl, '');
+        } else {
+          setInlinePasswordError(inputEl, res.message);
+        }
+      });
+    }
+  }
+
   function formatBytes(n) {
     if (!n || n <= 0) return '0 B';
     if (n < 1024) return `${n} B`;
@@ -1550,7 +1599,20 @@
           return;
         }
         const pwd = encDOM.password ? encDOM.password.value : '';
-        if (encState.keyType === 'password' && !pwd) { showError('Please enter a secret password.'); return; }
+        if (encState.keyType === 'password' && !pwd) {
+          setInlinePasswordError(encDOM.password, 'Please enter a password (min 8 chars: uppercase, lowercase, number & special char).');
+          if (encDOM.password) encDOM.password.focus();
+          return;
+        }
+        if (encState.keyType === 'password') {
+          const pwdCheck = validateStrongTextPassword(pwd);
+          if (!pwdCheck.valid) {
+            setInlinePasswordError(encDOM.password, pwdCheck.message);
+            if (encDOM.password) encDOM.password.focus();
+            return;
+          }
+          setInlinePasswordError(encDOM.password, '');
+        }
         if (encState.keyType === 'image' && (!encState.keyImageBytes || !encState.keyImageBytes.length)) { showError('Please upload a Key Image.'); return; }
 
         encState.isProcessing = true;

@@ -5,6 +5,55 @@
 
 document.addEventListener('DOMContentLoaded', () => {
 
+  function validateStrongTextPassword(pwd) {
+    const val = typeof pwd === 'string' ? pwd : '';
+    const missing = [];
+    if (val.length < 8) missing.push('8+ chars');
+    if (!/[A-Z]/.test(val)) missing.push('uppercase');
+    if (!/[a-z]/.test(val)) missing.push('lowercase');
+    if (!/[0-9]/.test(val)) missing.push('number');
+    if (!/[^A-Za-z0-9]/.test(val)) missing.push('special char');
+    if (missing.length === 0) return { valid: true, missing: [], message: '' };
+    return {
+      valid: false,
+      missing,
+      message: `Password is not strong enough — please change it (min 8 chars: uppercase, lowercase, number & special char). Missing: ${missing.join(', ')}.`
+    };
+  }
+
+  function setInlinePasswordError(inputEl, msg) {
+    if (!inputEl) return;
+    const anchor = inputEl.closest('.input-with-icon, .input-wrapper, .password-wrapper, .pwd-input-wrap') || inputEl;
+    let hint = anchor.parentElement ? anchor.parentElement.querySelector('.pwd-inline-warning') : null;
+    if (!msg) {
+      inputEl.classList.remove('input-invalid');
+      if (hint) hint.style.display = 'none';
+      return;
+    }
+    if (!hint && anchor.parentElement) {
+      hint = document.createElement('div');
+      hint.className = 'pwd-inline-warning';
+      hint.style.cssText = 'width:100%; box-sizing:border-box; margin-top:8px; padding:8px 11px; border-radius:8px; font-size:12.5px; line-height:1.45; color:#dc2626; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.32); display:flex; align-items:flex-start; gap:7px;';
+      anchor.insertAdjacentElement('afterend', hint);
+    }
+    if (hint) {
+      hint.innerHTML = `<i class="fa-solid fa-circle-exclamation" style="margin-top:2px; flex-shrink:0;"></i><span>${msg}</span>`;
+      hint.style.display = 'flex';
+    }
+    inputEl.classList.add('input-invalid');
+    if (!inputEl._kxbitPwdHintBound) {
+      inputEl._kxbitPwdHintBound = true;
+      inputEl.addEventListener('input', () => {
+        const res = validateStrongTextPassword(inputEl.value);
+        if (!inputEl.value.trim() || res.valid) {
+          setInlinePasswordError(inputEl, '');
+        } else {
+          setInlinePasswordError(inputEl, res.message);
+        }
+      });
+    }
+  }
+
   // State Management
   const state = {
     encImage: null,
@@ -4901,19 +4950,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const activeStageCfg = stageValidation.config;
 
-    // 1. If Text Password mode: Validate password entered
+    // 1. If Text Password mode: Validate password entered & strength
     if (state.encKeyType === 'text') {
-      const pwdVal = DOM.encPassword ? DOM.encPassword.value.trim() : '';
-      if (!pwdVal) {
+      const pwdVal = DOM.encPassword ? DOM.encPassword.value : '';
+      if (!pwdVal.trim()) {
         e.preventDefault();
-        if (DOM.encPassword) {
-          DOM.encPassword.classList.add('input-invalid');
-          DOM.encPassword.focus();
-          setTimeout(() => DOM.encPassword.classList.remove('input-invalid'), 1200);
-        }
-        alert("Please enter a password first to encrypt the image!");
+        setInlinePasswordError(DOM.encPassword, 'Please enter a password (min 8 chars: uppercase, lowercase, number & special char).');
+        if (DOM.encPassword) DOM.encPassword.focus();
         return;
       }
+      const pwdCheck = validateStrongTextPassword(pwdVal);
+      if (!pwdCheck.valid) {
+        e.preventDefault();
+        setInlinePasswordError(DOM.encPassword, pwdCheck.message);
+        if (DOM.encPassword) DOM.encPassword.focus();
+        return;
+      }
+      setInlinePasswordError(DOM.encPassword, '');
     }
 
     // 2. If Image Key mode: Validate key image is uploaded
@@ -10069,12 +10122,6 @@ document.addEventListener('DOMContentLoaded', () => {
         loadReadOnlyPng(pngBytes, fileName).catch(() => { });
       }
     };
-
-    setTimeout(() => {
-      if (!roState.pngBytes) {
-        generateRoSamplePng('msBX_v2').catch(() => { });
-      }
-    }, 200);
   }
 
   initPngBinaryExplorerModule();
