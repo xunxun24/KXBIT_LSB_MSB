@@ -1,5 +1,5 @@
 // KARLS Stego PWA Service Worker: caches static shell while keeping API calls live
-const CACHE_NAME = 'kxbit-unified-v20261207-v5';
+const CACHE_NAME = 'kxbit-unified-v20261208-v6';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

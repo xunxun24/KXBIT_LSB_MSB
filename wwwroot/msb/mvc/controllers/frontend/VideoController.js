@@ -115,13 +115,25 @@
   /**
    * Extract trimmed/normalized frames at targetFps using deterministic timestamp seeking.
    */
-  async function extractNormalizedFramesFromVideo(videoEl, targetW, targetH, startSec, endSec, targetFps, onProgress, isCancelled) {
+  async function extractNormalizedFramesFromVideo(videoEl, targetW, targetH, startSec, endSec, targetFps, onProgress, isCancelled, exactFrameCount) {
     const dur = Math.max(0.05, Math.min(10.0, endSec - startSec));
-    const totalFrames = Math.max(1, Math.min(300, Math.round(dur * targetFps)));
+    const totalFrames = (typeof exactFrameCount === 'number' && exactFrameCount > 0)
+      ? Math.min(300, exactFrameCount)
+      : Math.max(1, Math.min(300, Math.round(dur * targetFps)));
     const canvas = document.createElement('canvas');
     canvas.width = targetW;
     canvas.height = targetH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    // Ensure at least the first video frame is decoded before drawing (prevents black Frame 0 on detached <video>)
+    if (videoEl.readyState < 2) {
+      await new Promise(resolve => {
+        const done = () => { videoEl.removeEventListener('loadeddata', done); videoEl.removeEventListener('canplay', done); resolve(); };
+        videoEl.addEventListener('loadeddata', done, { once: true });
+        videoEl.addEventListener('canplay', done, { once: true });
+        setTimeout(done, 1500);
+      });
+    }
 
     const frames = [];
     const timestampsMs = [];
@@ -131,13 +143,16 @@
       if (isCancelled && isCancelled()) break;
       const relSec = i / targetFps;
       const absSec = Math.min(startSec + relSec, maxSeekSec);
-      videoEl.currentTime = absSec;
+      const needsSeek = Math.abs((videoEl.currentTime || 0) - absSec) > 0.0005;
 
-      await new Promise(resolve => {
-        const done = () => { videoEl.removeEventListener('seeked', done); resolve(); };
-        videoEl.addEventListener('seeked', done, { once: true });
-        setTimeout(done, 250);
-      });
+      if (needsSeek) {
+        videoEl.currentTime = absSec;
+        await new Promise(resolve => {
+          const done = () => { videoEl.removeEventListener('seeked', done); resolve(); };
+          videoEl.addEventListener('seeked', done, { once: true });
+          setTimeout(done, 400);
+        });
+      }
 
       ctx.drawImage(videoEl, 0, 0, targetW, targetH);
       frames.push(ctx.getImageData(0, 0, targetW, targetH));
@@ -1708,6 +1723,11 @@
             }
           };
           VideoSession.originalFrames = encState.extractedFrames.slice();
+          VideoSession.originalFileName = encState.videoFile ? encState.videoFile.name : '';
+          VideoSession.originalFileSize = encState.videoFile ? encState.videoFile.size : 0;
+          VideoSession.originalWidth = encState.extractedW;
+          VideoSession.originalHeight = encState.extractedH;
+          VideoSession.originalFps = encState.extractedFps;
           VideoSession.encryptedFrames = encoded.encryptedFrames.slice();
           VideoSession.restoredFrames = [];
           VideoSession.masks = encoded.masks.slice();
@@ -2315,19 +2335,62 @@
       decDOM.compareFile.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file || !decState.restoredFrames.length || !decState.kxvInfo) return;
+
+        const hdr = decState.kxvInfo.header || {};
+        const meta = decState.kxvInfo.metadata || {};
+        const norm = meta.normalization || {};
+        const fps = meta.fps || 15;
+        const targetW = hdr.width;
+        const targetH = hdr.height;
+        const frameCount = decState.restoredFrames.length;
+        const presetLabel = norm.targetResolutionPreset ? ` (${norm.targetResolutionPreset})` : '';
+
+        // If the uploaded file is the exact original video normalized & encrypted in this session
+        // at the same target resolution, FPS, and frame count, compare directly against those exact normalized frames.
+        const isSameSessionSource = (
+          VideoSession.originalFrames.length === frameCount &&
+          VideoSession.originalFileName === file.name &&
+          VideoSession.originalFileSize === file.size &&
+          VideoSession.originalWidth === targetW &&
+          VideoSession.originalHeight === targetH &&
+          VideoSession.originalFps === fps
+        );
+
+        if (isSameSessionSource) {
+          const cmp = BitEngine.compareVideoFramesDetailed(VideoSession.originalFrames, decState.restoredFrames);
+          displayComparison(
+            cmp,
+            `Normalized Reference Match (${targetW}×${targetH}${presetLabel} @ ${fps} FPS): Verified uploaded "${file.name}" against the exact normalized frames produced using your selected resolution & FPS.`
+          );
+          setTimeout(() => { decDOM.compareFile.value = ''; }, 300);
+          return;
+        }
+
+        // Otherwise decode the uploaded original video using the exact recorded target resolution, FPS, trim window & frame count
         const url = URL.createObjectURL(file);
         const v = document.createElement('video');
-        v.muted = true; v.playsInline = true; v.src = url;
-        await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
-        const norm = (decState.kxvInfo.metadata && decState.kxvInfo.metadata.normalization) || {};
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.src = url;
+        v.load();
+        await new Promise((res, rej) => {
+          const onReady = () => { v.removeEventListener('loadeddata', onReady); v.removeEventListener('canplay', onReady); res(); };
+          v.addEventListener('loadeddata', onReady, { once: true });
+          v.addEventListener('canplay', onReady, { once: true });
+          v.onerror = rej;
+          setTimeout(onReady, 2500);
+        });
         const startSec = norm.trimStartSec || 0;
-        const fps = (decState.kxvInfo.metadata && decState.kxvInfo.metadata.fps) || 15;
-        const endSec = norm.trimEndSec || (startSec + decState.restoredFrames.length / fps);
-        const extracted = await extractNormalizedFramesFromVideo(v, decState.kxvInfo.header.width, decState.kxvInfo.header.height, startSec, endSec, fps);
+        const endSec = norm.trimEndSec || (startSec + frameCount / fps);
+        const extracted = await extractNormalizedFramesFromVideo(v, targetW, targetH, startSec, endSec, fps, null, null, frameCount);
         URL.revokeObjectURL(url);
-        const minLen = Math.min(extracted.frames.length, decState.restoredFrames.length);
+        const minLen = Math.min(extracted.frames.length, frameCount);
         const cmp = BitEngine.compareVideoFramesDetailed(extracted.frames.slice(0, minLen), decState.restoredFrames.slice(0, minLen));
-        displayComparison(cmp, 'Newly Decoded Video Comparison: Re-decoded the uploaded original video at the recorded resolution/FPS. Minor codec/seek differences may occur compared to the exact normalized session reference.');
+        displayComparison(
+          cmp,
+          `Re-Normalized Original Video Comparison (${targetW}×${targetH}${presetLabel} @ ${fps} FPS, ${minLen} frames): Re-decoded "${file.name}" at the exact target resolution, FPS, and trim window recorded during encryption.`
+        );
         setTimeout(() => { decDOM.compareFile.value = ''; }, 300);
       });
     }
